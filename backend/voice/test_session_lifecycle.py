@@ -1,4 +1,5 @@
 """Local-only regression tests for reservation ownership and late callbacks."""
+from decimal import Decimal
 from datetime import timedelta
 import json
 from unittest.mock import patch
@@ -155,6 +156,27 @@ class SessionLifecycleTests(APITestCase):
         with self.assertRaises(VoiceSessionError) as caught:
             self.reserve()
         self.assertEqual(caught.exception.code, 'attempt_limit_reached')
+
+    @patch('voice.services.webhook_service.DareFilesClient')
+    def test_runtime_cost_is_kept_and_sent_with_the_transcript(self, files_client):
+        self.agent.user.external_user_id = 42
+        self.agent.user.save(update_fields=['external_user_id'])
+        first = self.reserve()
+        self.claim(first)
+        self.service.start_mistral_conversation(first.provider_conversation_id)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.service.complete_mistral_conversation(MistralConversationEndedPayload(
+                session_id=first.provider_conversation_id, status='completed', ended_reason='manual_end',
+                metrics={'cost': {'currency': 'USD', 'total_usd': 0.0731, 'items': [
+                    {'kind': 'speech_to_text', 'model': 'gemini-3.5-transcribe-live', 'minutes': 2.3, 'usd': 0.02},
+                    {'kind': 'model_tokens', 'model': 'gemini-4-live', 'text_input': 2211, 'text_output': 189,
+                     'audio_input': 1810, 'audio_output': 691, 'usd': 0.0531}]}}))
+        first.refresh_from_db()
+        self.assertEqual(first.cost_usd, Decimal('0.0731'))
+        charge = files_client.return_value.upload_file_internal.call_args.kwargs['charge']
+        self.assertEqual(charge.cost_usd, Decimal('0.0731'))
+        self.assertEqual((charge.input_tokens, charge.output_tokens, charge.model_name),
+                         (4021, 880, 'gemini-4-live'))
 
     @override_settings(VOICE_RUNTIME_STARTUP_CLAIMS_ENABLED=False)
     def test_mixed_version_rollout_does_not_replace_unclaimed_start(self):

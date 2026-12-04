@@ -1,6 +1,40 @@
 """Voice Data Transfer Objects."""
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Dict, List, Optional
+
+from utils.dare_api.files import UsageCharge
+
+
+@dataclass(frozen=True)
+class SessionCost:
+    """What a voice session cost, as the runtime priced it (metrics.cost, snake_cased on arrival)."""
+
+    total_usd: Decimal
+    input_tokens: Optional[int]
+    output_tokens: Optional[int]
+    model_name: str
+
+    @classmethod
+    def from_runtime(cls, summary: Optional[Dict]) -> Optional["SessionCost"]:
+        if not summary or summary.get("total_usd") is None:
+            return None
+        models = [item for item in summary.get("items", []) if item.get("kind") == "model_tokens"]
+        return cls(
+            total_usd=Decimal(str(summary["total_usd"])),
+            input_tokens=sum(m.get("text_input", 0) + m.get("audio_input", 0) for m in models) if models else None,
+            output_tokens=sum(m.get("text_output", 0) + m.get("audio_output", 0) for m in models) if models else None,
+            model_name=", ".join(m["model"] for m in models),
+        )
+
+    def as_charge(self, description: str) -> UsageCharge:
+        return UsageCharge(
+            cost_usd=self.total_usd,
+            description=description,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            model_name=self.model_name,
+        )
 
 
 @dataclass(frozen=True)

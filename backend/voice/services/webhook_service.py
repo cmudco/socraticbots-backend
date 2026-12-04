@@ -17,10 +17,10 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from utils.dare_api.files import DareFilesClient, DareApiError
+from utils.dare_api.files import DareApiError, DareFilesClient, UsageCharge
 from utils.helpers import slugify, get_user_display_name
 from voice.constants import ConversationStatus
-from voice.dtos import ElevenLabsWebhookPayload
+from voice.dtos import ElevenLabsWebhookPayload, SessionCost
 from voice.models import VoiceConversation
 from voice.services.elevenlabs_service import ElevenLabsService
 
@@ -199,6 +199,13 @@ class WebhookService:
     # DARE Transcript Upload
     # ============================================================================
 
+    @staticmethod
+    def _session_charge(conversation: VoiceConversation, agent) -> Optional[UsageCharge]:
+        """The session's cost as a DARE wallet charge for the agent owner."""
+        metrics = (conversation.compliance_receipt or {}).get('metrics', {})
+        cost = SessionCost.from_runtime(metrics.get('cost'))
+        return cost.as_charge(f"Voice session: {agent.name}") if cost else None
+
     def upload_transcript_to_dare(self, conversation: VoiceConversation) -> None:
         """
         Generate transcript PDF and upload to DARE.
@@ -235,7 +242,8 @@ class WebhookService:
                 file_content=pdf_content,
                 filename=filename,
                 content_type='application/pdf',
-                tag_labels=['Exam Transcript']
+                tag_labels=['Exam Transcript'],
+                charge=self._session_charge(conversation, agent),
             )
             logger.info(
                 f"Uploaded transcript to DARE for user {dare_user_id}: {filename}"
