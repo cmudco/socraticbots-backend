@@ -177,6 +177,8 @@ class SessionLifecycleTests(APITestCase):
         self.assertEqual(charge.cost_usd, Decimal('0.0731'))
         self.assertEqual((charge.input_tokens, charge.output_tokens, charge.model_name),
                          (4021, 880, 'gemini-4-live'))
+        self.assertIn('gemini-4-live 4,021 in / 880 out tokens $0.0531', charge.description)
+        self.assertIn('speech-to-text gemini-3.5-transcribe-live 2.3 min $0.0200', charge.description)
 
     @override_settings(VOICE_RUNTIME_STARTUP_CLAIMS_ENABLED=False)
     def test_mixed_version_rollout_does_not_replace_unclaimed_start(self):

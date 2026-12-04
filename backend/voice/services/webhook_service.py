@@ -204,7 +204,9 @@ class WebhookService:
         """The session's cost as a DARE wallet charge for the agent owner."""
         metrics = (conversation.compliance_receipt or {}).get('metrics', {})
         cost = SessionCost.from_runtime(metrics.get('cost'))
-        return cost.as_charge(f"Voice session: {agent.name}") if cost else None
+        if not cost:
+            return None
+        return cost.as_charge(agent.name, conversation.duration_seconds, metrics.get('voice_runtime', 'pipeline'))
 
     def upload_transcript_to_dare(self, conversation: VoiceConversation) -> None:
         """

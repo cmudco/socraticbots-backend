@@ -14,27 +14,43 @@ class SessionCost:
     input_tokens: Optional[int]
     output_tokens: Optional[int]
     model_name: str
+    # One "what, how much, cost" phrase per priced item, e.g. "speech-to-text 1.0 min $0.0092".
+    breakdown: tuple
 
     @classmethod
     def from_runtime(cls, summary: Optional[Dict]) -> Optional["SessionCost"]:
         if not summary or summary.get("total_usd") is None:
             return None
-        models = [item for item in summary.get("items", []) if item.get("kind") == "model_tokens"]
+        items = summary.get("items", [])
+        models = [item for item in items if item.get("kind") == "model_tokens"]
         return cls(
             total_usd=Decimal(str(summary["total_usd"])),
             input_tokens=sum(m.get("text_input", 0) + m.get("audio_input", 0) for m in models) if models else None,
             output_tokens=sum(m.get("text_output", 0) + m.get("audio_output", 0) for m in models) if models else None,
             model_name=", ".join(m["model"] for m in models),
+            breakdown=tuple(_describe_item(item) for item in items),
         )
 
-    def as_charge(self, description: str) -> UsageCharge:
+    def as_charge(self, agent_name: str, duration_seconds: Optional[int], runtime: str) -> UsageCharge:
+        minutes, seconds = divmod(duration_seconds or 0, 60)
+        parts = [f"Voice session: {agent_name}", f"{minutes}m {seconds:02d}s",
+                 "Gemini Live" if runtime == "gemini_live" else "Standard", *self.breakdown]
         return UsageCharge(
             cost_usd=self.total_usd,
-            description=description,
+            description=" · ".join(parts),
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
             model_name=self.model_name,
         )
+
+
+def _describe_item(item: Dict) -> str:
+    usd = "unpriced" if item.get("usd") is None else f"${item['usd']:.4f}"
+    if item.get("kind") == "speech_to_text":
+        return f"speech-to-text {item.get('model')} {item.get('minutes', 0):.1f} min {usd}"
+    tokens_in = item.get("text_input", 0) + item.get("audio_input", 0)
+    tokens_out = item.get("text_output", 0) + item.get("audio_output", 0)
+    return f"{item.get('model')} {tokens_in:,} in / {tokens_out:,} out tokens {usd}"
 
 
 @dataclass(frozen=True)
