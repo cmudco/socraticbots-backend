@@ -7,12 +7,25 @@ Includes internal service-to-service upload for webhook-triggered operations.
 import io
 import json
 import logging
+from decimal import Decimal
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import requests
 from django.conf import settings
 
 from .base import BaseDareApiClient, DareApiError
+
+
+@dataclass(frozen=True)
+class UsageCharge:
+    """What producing an uploaded file cost; DARE debits it from the user's wallet."""
+
+    cost_usd: Decimal
+    description: str
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    model_name: str = ''
 
 logger = logging.getLogger(__name__)
 
@@ -382,7 +395,8 @@ class DareFilesClient(BaseDareApiClient):
         file_content: bytes,
         filename: str,
         content_type: str = 'application/pdf',
-        tag_labels: List[str] = None
+        tag_labels: List[str] = None,
+        charge: Optional[UsageCharge] = None,
     ) -> Dict[str, Any]:
         """
         Upload file to DARE on behalf of a user using internal service auth.
@@ -396,6 +410,7 @@ class DareFilesClient(BaseDareApiClient):
             filename: Filename for the uploaded file
             content_type: MIME type of the file
             tag_labels: Optional list of tag label strings (e.g. ["Exam Transcript"])
+            charge: Optional cost to debit from the user's DARE wallet with the file
 
         Returns:
             Dictionary with uploaded file information
@@ -424,6 +439,13 @@ class DareFilesClient(BaseDareApiClient):
         }
         if tag_labels:
             data['tag_labels'] = json.dumps(tag_labels)
+        if charge and charge.cost_usd:
+            data['cost_usd'] = str(charge.cost_usd)
+            data['cost_description'] = charge.description
+            if charge.input_tokens is not None:
+                data['input_tokens'] = charge.input_tokens
+                data['output_tokens'] = charge.output_tokens
+                data['model_name'] = charge.model_name
 
         logger.info(f"Internal file upload: {filename} for user {user_id}")
 
