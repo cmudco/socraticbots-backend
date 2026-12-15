@@ -42,14 +42,9 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 jwt_token,
                 settings.DARE_SSO_JWT_KEY,
                 algorithms=['HS256'],
+                audience=settings.DARE_JWT_AUDIENCE,
                 leeway=10,
-                options={'verify_aud': False},
             )
-            # Until DARE stamps every token it issues, an unstamped one is still
-            # a DARE session. Once it does, decode with audience=DARE_JWT_AUDIENCE
-            # instead and drop this fallback.
-            if decoded_token.get('aud', settings.DARE_JWT_AUDIENCE) != settings.DARE_JWT_AUDIENCE:
-                raise jwt.InvalidAudienceError('Token is not a DARE session')
             # DARE identifies users by email in its JWTs (shared SSO contract)
             email = decoded_token.get('email')
             if not email:

@@ -42,11 +42,7 @@ class DareTokenAudienceTests(TestCase):
 
         self.assertEqual(user, self.user)
 
-    def test_an_unstamped_dare_token_still_signs_in_during_the_rollout(self, _info):
-        user, _ = self._authenticate(_token())
-
-        self.assertEqual(user, self.user)
-
-    def test_a_token_stamped_for_another_product_is_refused(self, _info):
-        with self.assertRaises(AuthenticationFailed):
-            self._authenticate(_token(aud="research-tools"))
+    def test_a_token_not_stamped_for_dare_is_refused(self, _info):
+        for claims in ({}, {"aud": "research-tools"}):
+            with self.subTest(claims=claims), self.assertRaises(AuthenticationFailed):
+                self._authenticate(_token(**claims))
