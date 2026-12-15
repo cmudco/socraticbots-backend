@@ -321,14 +321,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # WhiteNoise configuration
 WHITENOISE_USE_FINDERS = True
 
-REST_FRAMEWORK_SIMPLEJWT = {
-    'AUTH_COOKIE': 'refresh_token',
-    'AUTH_COOKIE_SECURE': True,
-    'AUTH_COOKIE_HTTP_ONLY': True,
-    'AUTH_COOKIE_SAMESITE': 'Lax',
-    'AUTH_COOKIE_PATH': '/api/users/token/refresh/',
-}
-
 # Logging configuration
 LOGGING = {
     "version": 1,

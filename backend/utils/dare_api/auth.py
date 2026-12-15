@@ -391,3 +391,34 @@ class DareAuthClient(BaseDareApiClient):
                 'success': False,
                 'message': f"Unable to connect to DARE backend: {str(e)}"
             }
+
+    def refresh_session(self, refresh_token: str) -> Dict[str, Any]:
+        """A new DARE access and refresh token; DARE retires the refresh token sent."""
+        url = f"{self.base_url}/users/api/dj-rest-auth/token/refresh/"
+        try:
+            response = requests.post(
+                url, json={"refresh": refresh_token}, headers=self._get_headers(), timeout=10
+            )
+        except requests.RequestException as error:
+            raise DareApiError(
+                "Authentication service unavailable", status_code=503
+            ) from error
+        if response.status_code == 200:
+            return response.json()
+        if response.status_code in (400, 401):
+            raise DareApiError("Your session has expired.", status_code=401)
+        raise DareApiError("Authentication service unavailable", status_code=502)
+
+    def end_session(self, refresh_token: str) -> None:
+        """Revoke a DARE refresh token, so it can no longer renew the session."""
+        url = f"{self.base_url}/users/api/dj-rest-auth/logout/"
+        try:
+            response = requests.post(
+                url, json={"refresh": refresh_token}, headers=self._get_headers(), timeout=10
+            )
+        except requests.RequestException as error:
+            raise DareApiError(
+                "Authentication service unavailable", status_code=503
+            ) from error
+        if response.status_code != 200:
+            raise DareApiError("The session could not be ended.", status_code=401)

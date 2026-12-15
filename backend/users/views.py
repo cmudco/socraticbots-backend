@@ -10,16 +10,11 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from rest_framework import generics, permissions, throttling, status
 from rest_framework.authtoken.models import Token
-from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView, TokenVerifyView
 
 from utils.dare_api import auth_client, DareApiError
 from utils.auth import get_bearer_token
@@ -63,97 +58,34 @@ class UserDetailView(generics.RetrieveUpdateAPIView):
         serializer.save()
 
 
-# Cookie-based token views
-class CookieTokenObtainPairView(TokenObtainPairView):
-    throttle_scope = 'auth'  # Apply auth throttling
-
-    def post(self, request, *args, **kwargs):
-        # Log login attempt for security monitoring
-        logger.info(f"Login attempt for user: {request.data.get('username')} (IP: {request.META.get('REMOTE_ADDR')})")
-
-        response = super().post(request, *args, **kwargs)
-
-        # Get the refresh token from the response data
-        refresh_token = response.data.get('refresh')
-
-        if refresh_token:
-            # Set the refresh token in a HttpOnly cookie
-            response.set_cookie(
-                'refresh_token',
-                refresh_token,
-                max_age=7 * 24 * 60 * 60,  # 7 days
-                httponly=True,
-                secure=True,
-                samesite='Lax',
-                path='/api/users/token/refresh/'
-            )
-
-            # Log successful login
-            logger.info(f"Successful login for user: {request.data.get('username')} (IP: {request.META.get('REMOTE_ADDR')})")
-
-        # Return the original response with both token in body and cookie
-        return response
+# The browser holds DARE's tokens, so renewing and ending a session go to DARE,
+# which rotates and revokes them. No authentication: the access token may have
+# expired, and the refresh token in the body is the proof.
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def refresh_with_dare(request):
+    refresh = request.data.get('refresh') if hasattr(request.data, 'get') else None
+    if not refresh:
+        return Response({'error': 'refresh is required'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        return Response(auth_client.refresh_session(refresh))
+    except DareApiError as e:
+        return Response({'error': e.message}, status=e.status_code)
 
 
-class CookieTokenRefreshView(TokenRefreshView):
-    def post(self, request, *args, **kwargs):
-        # Get refresh token from cookie if not in request data
-        if 'refresh' not in request.data and 'refresh_token' in request.COOKIES:
-            request.data['refresh'] = request.COOKIES.get('refresh_token')
-
-        response = super().post(request, *args, **kwargs)
-
-        # If there's a new refresh token in the response, update the cookie
-        if 'refresh' in response.data:
-            refresh_token = response.data.get('refresh')
-            response.set_cookie(
-                'refresh_token',
-                refresh_token,
-                max_age=7 * 24 * 60 * 60,  # 7 days
-                httponly=True,
-                secure=True,
-                samesite='Lax',
-                path='/api/users/token/refresh/'
-            )
-
-        return response
-
-
-class CookieTokenVerifyView(TokenVerifyView):
-    # Standard view - no changes needed
-    pass
-
-
-class LogoutView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
-
-    def post(self, request):
-        # Log logout event
-        logger.info(f"User {request.user.username} logged out (IP: {request.META.get('REMOTE_ADDR')})")
-
-        # Get the refresh token from cookie
-        refresh_token = request.COOKIES.get('refresh_token')
-
-        response = Response({"detail": "Successfully logged out."})
-
-        # Clear the refresh token cookie
-        response.delete_cookie(
-            'refresh_token',
-            path='/api/users/token/refresh/',
-            domain=None,
-            samesite='Lax'
-        )
-
-        # Blacklist the token if available
-        if refresh_token:
-            try:
-                token = OutstandingToken.objects.get(token=refresh_token)
-                BlacklistedToken.objects.create(token=token)
-            except Exception as e:
-                # Token might be already blacklisted or invalid
-                pass
-
-        return response
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def logout_with_dare(request):
+    refresh = request.data.get('refresh') if hasattr(request.data, 'get') else None
+    if not refresh:
+        return Response({'error': 'refresh is required'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        auth_client.end_session(refresh)
+    except DareApiError as e:
+        return Response({'error': e.message}, status=e.status_code)
+    return Response({'detail': 'Successfully logged out.'})
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
