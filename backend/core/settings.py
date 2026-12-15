@@ -47,6 +47,9 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', os.environ.get('SECRET_KEY', 'd
 
 # DARE signs its JWTs with this shared SSO key, not its SECRET_KEY. Must equal DARE's SSO_JWT_KEY.
 DARE_SSO_JWT_KEY = os.environ.get('SSO_JWT_KEY', '')
+# DARE stamps its tokens with this audience; a token stamped for another product
+# (Research Tools signs with the same key) is not a DARE session.
+DARE_JWT_AUDIENCE = 'dare'
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
