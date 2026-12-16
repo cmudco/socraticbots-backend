@@ -10,7 +10,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from rest_framework import generics, permissions, throttling, status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.decorators import (
+    api_view, authentication_classes, permission_classes, throttle_classes
+)
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -19,6 +21,7 @@ from rest_framework.views import APIView
 from utils.dare_api import auth_client, DareApiError
 from utils.auth import get_bearer_token
 from utils.internal_auth import require_internal_key
+from . import session_cookie
 from .authentication import JWTAuthentication
 from .serializers import UserSerializer, RegisterSerializer, UserInfoSerializer
 
@@ -31,6 +34,20 @@ class RegisterThrottle(throttling.AnonRateThrottle):
 
 class PasswordResetThrottle(AnonRateThrottle):
     rate = '3/hour'
+
+
+# A campus can share one address, and every page load renews a session. Separate
+# scopes, so renewals can never use up the allowance for signing in or out.
+class SignInThrottle(AnonRateThrottle):
+    scope = 'sign_in'
+
+
+class SessionRenewalThrottle(AnonRateThrottle):
+    scope = 'session_renewal'
+
+
+class SessionEndThrottle(AnonRateThrottle):
+    scope = 'session_end'
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
@@ -58,37 +75,48 @@ class UserDetailView(generics.RetrieveUpdateAPIView):
         serializer.save()
 
 
-# The browser holds DARE's tokens, so renewing and ending a session go to DARE,
-# which rotates and revokes them. No authentication: the access token may have
-# expired, and the refresh token in the body is the proof.
+# The session is DARE's: it issues, rotates and revokes the tokens, and the views
+# below relay them. The refresh token stays in our HttpOnly cookie and is never in
+# a response body. None of them authenticate: the cookie is the proof, and the
+# access token may have expired.
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SessionRenewalThrottle])
 def refresh_with_dare(request):
-    refresh = request.data.get('refresh') if hasattr(request.data, 'get') else None
+    refresh = request.COOKIES.get(session_cookie.NAME)
     if not refresh:
-        return Response({'error': 'refresh is required'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'error': 'Your session has expired.'}, status=status.HTTP_401_UNAUTHORIZED)
     try:
-        return Response(auth_client.refresh_session(refresh))
+        session = auth_client.refresh_session(refresh)
     except DareApiError as e:
         return Response({'error': e.message}, status=e.status_code)
+    response = Response({'access': session['access']})
+    if session['refresh']:
+        session_cookie.set_refresh_cookie(response, session['refresh'])
+    return response
 
 
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SessionEndThrottle])
 def logout_with_dare(request):
-    refresh = request.data.get('refresh') if hasattr(request.data, 'get') else None
-    if not refresh:
-        return Response({'error': 'refresh is required'}, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        auth_client.end_session(refresh)
-    except DareApiError as e:
-        return Response({'error': e.message}, status=e.status_code)
-    return Response({'detail': 'Successfully logged out.'})
+    refresh = request.COOKIES.get(session_cookie.NAME)
+    if refresh:
+        try:
+            auth_client.end_session(refresh)
+        except DareApiError as e:
+            return Response({'error': e.message}, status=e.status_code)
+    response = Response({'detail': 'Successfully logged out.'})
+    session_cookie.clear_refresh_cookie(response)
+    return response
+
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SignInThrottle])
 def authenticate_with_dare(request):
     """
     Authenticate user with DARE backend and return JWT tokens.
@@ -135,7 +163,10 @@ def authenticate_with_dare(request):
                     sb_user.save()
                     logger.info(f"Created SocraticBots user {dare_user_email} from DARE login (ID {dare_user_id})")
 
-            return Response(login_response, status=status.HTTP_200_OK)
+            refresh = login_response.pop('refresh')
+            response = Response(login_response, status=status.HTTP_200_OK)
+            session_cookie.set_refresh_cookie(response, refresh)
+            return response
         except DareApiError as e:
             return Response(
                 {'error': e.message},

@@ -207,6 +207,10 @@ REST_FRAMEWORK = {
         'anon': '100/day',
         'user': '1000/day',
         'auth': '5/minute',  # Specific for auth endpoints
+        # Per address, which a whole campus may share (users/views.py).
+        'sign_in': '120/minute',
+        'session_renewal': '1200/minute',
+        'session_end': '300/minute',
     },
     'DEFAULT_VERSIONING_CLASS': 'rest_framework.versioning.URLPathVersioning',
     'DEFAULT_VERSION': 'v1',
