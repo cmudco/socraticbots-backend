@@ -47,6 +47,9 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', os.environ.get('SECRET_KEY', 'd
 
 # DARE signs its JWTs with this shared SSO key, not its SECRET_KEY. Must equal DARE's SSO_JWT_KEY.
 DARE_SSO_JWT_KEY = os.environ.get('SSO_JWT_KEY', '')
+# DARE stamps its tokens with this audience; a token stamped for another product
+# (Research Tools signs with the same key) is not a DARE session.
+DARE_JWT_AUDIENCE = 'dare'
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
@@ -207,6 +210,10 @@ REST_FRAMEWORK = {
         'anon': '100/day',
         'user': '1000/day',
         'auth': '5/minute',  # Specific for auth endpoints
+        # Per address, which a whole campus may share (users/views.py).
+        'sign_in': '120/minute',
+        'session_renewal': '1200/minute',
+        'session_end': '300/minute',
     },
     'DEFAULT_VERSIONING_CLASS': 'rest_framework.versioning.URLPathVersioning',
     'DEFAULT_VERSION': 'v1',
@@ -320,14 +327,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # WhiteNoise configuration
 WHITENOISE_USE_FINDERS = True
-
-REST_FRAMEWORK_SIMPLEJWT = {
-    'AUTH_COOKIE': 'refresh_token',
-    'AUTH_COOKIE_SECURE': True,
-    'AUTH_COOKIE_HTTP_ONLY': True,
-    'AUTH_COOKIE_SAMESITE': 'Lax',
-    'AUTH_COOKIE_PATH': '/api/users/token/refresh/',
-}
 
 # Logging configuration
 LOGGING = {

@@ -12,6 +12,9 @@ from .base import BaseDareApiClient, DareApiError
 
 logger = logging.getLogger(__name__)
 
+# The cookie DARE keeps its refresh token in (REST_AUTH in its settings).
+DARE_REFRESH_COOKIE = 'dare_refresh'
+
 
 class DareAuthClient(BaseDareApiClient):
     """
@@ -51,25 +54,11 @@ class DareAuthClient(BaseDareApiClient):
             # response body to logs; the status code is sufficient for tracing.
             
             if response.status_code == 200:
-                if response.content:
-                    try:
-                        login_response = response.json()
-                        # Add SocraticBots-specific fields
-                        login_response['platform'] = 'SocraticBots'
-                        logger.info(f"Successful DARE authentication for: {email}")
-                        return login_response
-                    except ValueError as e:
-                        logger.error(f"Failed to parse JSON response: {e}")
-                        raise DareApiError(
-                            message=f"Invalid response format from authentication service",
-                            status_code=response.status_code
-                        )
-                else:
-                    logger.error("Empty response from DARE backend")
-                    raise DareApiError(
-                        message="Empty response from authentication service",
-                        status_code=response.status_code
-                    )
+                login_response = self._session_from(response)
+                # Add SocraticBots-specific fields
+                login_response['platform'] = 'SocraticBots'
+                logger.info(f"Successful DARE authentication for: {email}")
+                return login_response
             else:
                 # Login failed, parse error response
                 error_data = response.json() if response.content else {'error': 'Authentication failed'}
@@ -391,3 +380,51 @@ class DareAuthClient(BaseDareApiClient):
                 'success': False,
                 'message': f"Unable to connect to DARE backend: {str(e)}"
             }
+
+    def _session_from(self, response: requests.Response) -> Dict[str, Any]:
+        """DARE's 200 with a checked ``access``, and ``refresh`` when it sent one."""
+        try:
+            session = response.json()
+        except ValueError:
+            session = None
+        access = session.get('access') if isinstance(session, dict) else None
+        if not isinstance(access, str) or not access:
+            logger.error("DARE answered 200 without an access token")
+            raise DareApiError(
+                "Invalid response from authentication service", status_code=502
+            )
+        # Until cmudco/dare-backend#598 is live, DARE sends the refresh token in
+        # the body. Read only the cookie after that.
+        session['refresh'] = response.cookies.get(DARE_REFRESH_COOKIE) or session.get('refresh')
+        return session
+
+    def _post_refresh_token(self, path: str, refresh_token: str) -> requests.Response:
+        try:
+            return requests.post(
+                f"{self.base_url}/users/api/dj-rest-auth/{path}",
+                # The body is for DARE before cmudco/dare-backend#598.
+                json={'refresh': refresh_token},
+                cookies={DARE_REFRESH_COOKIE: refresh_token},
+                headers=self._get_headers(),
+                timeout=10,
+            )
+        except requests.RequestException as error:
+            raise DareApiError(
+                "Authentication service unavailable", status_code=503
+            ) from error
+
+    def refresh_session(self, refresh_token: str) -> Dict[str, Any]:
+        """A new DARE session; DARE retires the refresh token sent."""
+        response = self._post_refresh_token('token/refresh/', refresh_token)
+        if response.status_code == 200:
+            return self._session_from(response)
+        if response.status_code in (400, 401):
+            raise DareApiError("Your session has expired.", status_code=401)
+        raise DareApiError("Authentication service unavailable", status_code=502)
+
+    def end_session(self, refresh_token: str) -> None:
+        """Revoke a DARE refresh token, so it can no longer renew the session."""
+        response = self._post_refresh_token('logout/', refresh_token)
+        # 401 is a token DARE already refuses, which is what this is for.
+        if response.status_code not in (200, 401):
+            raise DareApiError("The session could not be ended.", status_code=502)
