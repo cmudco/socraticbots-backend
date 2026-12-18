@@ -247,6 +247,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             max_duration_seconds=source.max_duration_seconds,
             voice_eagerness=source.voice_eagerness,
             voice_turn_mode=source.voice_turn_mode,
+            voice_stt_provider=source.voice_stt_provider,
+            voice_runtime=source.voice_runtime,
             voice_turn_timeout_secs=source.voice_turn_timeout_secs,
             llm_model=source.llm_model,
             conversation_config=copy.deepcopy(source.conversation_config),
