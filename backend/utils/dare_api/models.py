@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import requests
-from django.conf import settings
 
 from .base import BaseDareApiClient, DareApiError
 
@@ -104,10 +103,7 @@ class DareModelsClient(BaseDareApiClient):
     ) -> BotModelCheckResult:
         """Ask DARE whether a bot's owner may save these models on it."""
         url = f"{self.base_url}/api/internal/bot-model-check/"
-        headers = {
-            **self._get_headers(),
-            'X-Internal-Key': getattr(settings, 'DARE_INTERNAL_KEY', ''),
-        }
+        headers = self._get_headers()
         payload = {
             'owner_dare_user_id': owner_dare_user_id,
             'chat_model_dare_id': chat_model_dare_id,

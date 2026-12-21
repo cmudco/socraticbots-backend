@@ -35,6 +35,7 @@ class BaseDareApiClient:
             'Content-Type': 'application/json',
             'Origin': self.socratic_backend_url,
             'Referer': self.socratic_backend_url,
+            'X-Internal-Key': settings.DARE_INTERNAL_KEY,
         }
         
         if user_token:
