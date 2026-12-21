@@ -755,7 +755,8 @@ def update_bot_cap(request, bot_id):
 @require_internal_key
 def get_bot_billing_config(request, bot_id):
     """
-    Internal endpoint: return the slice DARE needs to decide whose wallet pays.
+    Internal endpoint: return the slice DARE needs to decide whose wallet pays
+    and which files the bot's chats may read.
 
     Per-bot ``billing_source`` was removed — billing now follows a simple rule
     DARE applies on its side: charge the requester if authenticated; otherwise
@@ -767,7 +768,7 @@ def get_bot_billing_config(request, bot_id):
         .filter(pk=bot_id)
         .only(
             'id', 'budget', 'budget_used', 'is_publicly_deployed', 'is_active',
-            'user__external_user_id',
+            'dare_file_ids', 'user__external_user_id',
         )
         .first()
     )
@@ -778,6 +779,7 @@ def get_bot_billing_config(request, bot_id):
     return Response({
         'botId': bot.id,
         'ownerDareUserId': getattr(bot.user, 'external_user_id', None),
+        'dareFileIds': bot.dare_file_ids or [],
         'chatModelDareId': preference.chat_model_dare_id if preference else None,
         'trackingModelDareId': preference.tracking_model_dare_id if preference else None,
         'budget': str(bot.budget) if bot.budget is not None else None,
