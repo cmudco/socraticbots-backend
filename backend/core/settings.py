@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 
 from pathlib import Path
 import os
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Add JWT configuration
@@ -41,18 +43,21 @@ if SENTRY_DSN:
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
+# SECURITY WARNING: don't run with debug turned on in production!
+DEBUG = os.environ.get('DEBUG', 'False') == 'True'
+
 # SECURITY WARNING: keep the secret key used in production secret!
-# Use the same SECRET_KEY as DARE for JWT token compatibility
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', os.environ.get('SECRET_KEY', 'django-insecure-default-key'))
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or os.environ.get('SECRET_KEY', '')
+# 'change-me' is the value in env.example, so it is public too.
+if not DEBUG and SECRET_KEY in ('', 'change-me'):
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY to a random value of its own.')
+SECRET_KEY = SECRET_KEY or 'local-dev-secret-key'
 
 # DARE signs its JWTs with this shared SSO key, not its SECRET_KEY. Must equal DARE's SSO_JWT_KEY.
 DARE_SSO_JWT_KEY = os.environ.get('SSO_JWT_KEY', '')
 # DARE stamps its tokens with this audience; a token stamped for another product
 # (Research Tools signs with the same key) is not a DARE session.
 DARE_JWT_AUDIENCE = 'dare'
-
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
 # Built-in hosts cover local development only. Every deployment lists its own
 # domains in env as comma-separated values.
