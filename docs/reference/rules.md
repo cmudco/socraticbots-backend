@@ -20,8 +20,9 @@ Every DARE request goes through a client class in `backend/utils/dare_api/`.
 - Each DARE area has one client (`DareAuthClient`, `DareFilesClient`, `DareModelsClient`,
   `DareNotificationsClient`, `DareWalletsClient`, `DareConversationsClient`), all extending
   `BaseDareApiClient` in `base.py`.
-- `BaseDareApiClient` sets the base URL and the `Origin`/`Referer` headers DARE uses to recognise
-  Socratic Bots traffic. Methods that hit DARE's internal endpoints add `X-Internal-Key` themselves.
+- `BaseDareApiClient._get_headers` sets the `X-Internal-Key` that proves a call comes from this
+  backend, and the `Origin`/`Referer` DARE uses to pick the platform. Build JSON requests' headers
+  with it.
 - Import the shared instances (`auth_client`, `files_client`, `models_client`,
   `notifications_client`) or the per-token factories (`get_wallets_client(token)`,
   `get_conversations_client`).

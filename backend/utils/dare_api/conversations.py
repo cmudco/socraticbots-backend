@@ -6,7 +6,6 @@ import logging
 from typing import Dict, Any, List, Optional
 
 import requests
-from django.conf import settings
 from django.http import HttpResponse
 
 from .base import BaseDareApiClient, DareApiError
@@ -307,10 +306,7 @@ class DareConversationsClient(BaseDareApiClient):
         """
         try:
             url = f"{self.base_url}/api/internal/user-conversations/"
-            headers = {
-                'Content-Type': 'application/json',
-                'X-Internal-Key': getattr(settings, 'DARE_INTERNAL_KEY', ''),
-            }
+            headers = self._get_headers()
             params = {
                 'user_id': user_id,
                 'bot_id': bot_id,
@@ -347,10 +343,7 @@ class DareConversationsClient(BaseDareApiClient):
         """
         try:
             url = f"{self.base_url}/api/internal/conversations/{conversation_id}/messages/"
-            headers = {
-                'Content-Type': 'application/json',
-                'X-Internal-Key': getattr(settings, 'DARE_INTERNAL_KEY', ''),
-            }
+            headers = self._get_headers()
 
             response = requests.get(url, headers=headers)
 
