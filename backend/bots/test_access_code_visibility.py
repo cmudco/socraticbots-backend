@@ -66,19 +66,22 @@ class AccessCodeVisibilityTests(APITestCase):
                 self.assertEqual(bot['accessCode']['code'], BOT_CODE)
                 self.assertEqual(bot['botGroup']['accessCode']['code'], GROUP_CODE)
 
-    def test_visitors_get_only_what_the_public_chat_uses(self):
-        BotModelPreference.objects.create(bot=self.bot, chat_model_dare_id='7')
-        BotPrompt.objects.create(bot=self.bot, greeting='Welcome to Yosemite')
+    def test_visitors_get_only_what_the_public_chat_shows(self):
+        BotModelPreference.objects.create(
+            bot=self.bot, chat_model_dare_id='7', tracking_model_dare_id='8',
+        )
+        BotPrompt.objects.create(
+            bot=self.bot, greeting='Welcome to Yosemite', chat_prompt='Hint, never tell',
+            tracking_prompt='Rate it', learning_goals='Name three waterfalls',
+        )
         body = self.client.get(f'/api/conversations/public/bots/{self.bot.pk}/info/').json()
         self.assertEqual(
             set(body),
             {
-                'id', 'title', 'subject', 'topic', 'theme', 'prompts', 'quickPrompts',
-                'modelPreference', 'createdByDareId', 'dareFileIds', 'isAdvanced',
-                'webSearchEnabled', 'ragMode', 'maxContextSnippets',
-                'documentSimilarityThreshold', 'chatHistoryLimit', 'trackingHistoryLimit',
-                'budget', 'budgetUsed',
+                'id', 'title', 'subject', 'topic', 'theme', 'greeting', 'quickPrompts',
+                'isProgressTracked',
             },
         )
-        self.assertEqual(body['prompts']['greeting'], 'Welcome to Yosemite')
-        self.assertEqual(body['modelPreference']['chatModelDareId'], '7')
+        self.assertEqual(body['greeting'], 'Welcome to Yosemite')
+        self.assertTrue(body['isProgressTracked'])
+
