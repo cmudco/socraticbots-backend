@@ -62,8 +62,8 @@ class DareModelsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Network error while fetching LLM models from DARE: {str(e)}")
-            raise DareApiError(f"Network error: {str(e)}")
+            logger.error(f"Network error while fetching LLM models from DARE: {type(e).__name__}")
+            raise DareApiError(f"Network error: {type(e).__name__}")
 
     def get_wallet_scoped_models(
         self, wallet_scope: str, user_token: str = None
@@ -92,9 +92,9 @@ class DareModelsClient(BaseDareApiClient):
             )
         except requests.RequestException as e:
             logger.error(
-                f"Network error while fetching wallet-scoped models from DARE: {str(e)}"
+                f"Network error while fetching wallet-scoped models from DARE: {type(e).__name__}"
             )
-            raise DareApiError(f"Network error: {str(e)}")
+            raise DareApiError(f"Network error: {type(e).__name__}")
 
     def check_bot_models(
         self,
@@ -117,8 +117,8 @@ class DareModelsClient(BaseDareApiClient):
             # DARE may probe the LiteLLM gateway (up to 10s) before answering.
             response = requests.post(url, headers=headers, json=payload, timeout=20)
         except requests.RequestException as e:
-            logger.error("Network error checking bot models with DARE: %s", e)
-            raise DareApiError(f"Network error: {str(e)}")
+            logger.error("Network error checking bot models with DARE: %s", type(e).__name__)
+            raise DareApiError(f"Network error: {type(e).__name__}")
         if response.status_code != 200:
             raise DareApiError(
                 f"DARE bot model check failed: {self._parse_dare_error(response)}",
@@ -165,5 +165,5 @@ class DareModelsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Network error while fetching LLM model {model_id} from DARE: {str(e)}")
-            raise DareApiError(f"Network error: {str(e)}")
+            logger.error(f"Network error while fetching LLM model {model_id} from DARE: {type(e).__name__}")
+            raise DareApiError(f"Network error: {type(e).__name__}")

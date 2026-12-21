@@ -427,7 +427,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             user=request.user,
             defaults={"max_attempts": agent.default_max_attempts},
         )
-        logger.info(f"User {request.user.email} redeemed access code for agent {agent.id}")
+        logger.info(f"User {request.user.id} redeemed access code for agent {agent.id}")
 
         return Response(
             VoiceAgentSerializer(agent, context={'request': request}).data,

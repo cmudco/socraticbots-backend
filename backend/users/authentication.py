@@ -57,14 +57,14 @@ class JWTAuthentication(authentication.BaseAuthentication):
 
             try:
                 user = User.objects.get(email__iexact=email, external_user_id__isnull=False)
-                logger.debug(f"JWT Auth: Found user {user.email} by email")
+                logger.debug(f"JWT Auth: Found user {user.id} by email")
 
                 # Fetch platform_role from DARE backend
                 try:
                     dare_user_info = auth_client.get_user_info(jwt_token)
                     platform_role = dare_user_info.get('platformRole', 'USER')
                     is_superuser = dare_user_info.get('isSuperuser', False)
-                    logger.debug(f"JWT Auth: Fetched DARE platformRole for user {user.email}: {platform_role}")
+                    logger.debug(f"JWT Auth: Fetched DARE platformRole for user {user.id}: {platform_role}")
                 except DareApiError as e:
                     logger.warning(f"JWT Auth: Could not fetch DARE user info, using default role: {e}")
                     platform_role = 'USER'
@@ -76,10 +76,11 @@ class JWTAuthentication(authentication.BaseAuthentication):
 
                 return (user, jwt_token)
             except User.DoesNotExist:
-                logger.warning(f"JWT Auth: No DARE-linked user found with email={email}")
+                logger.warning("JWT Auth: No DARE-linked user found for the token's email")
                 return None
             except User.MultipleObjectsReturned:
-                logger.error(f"JWT Auth: DUPLICATE USERS with email={email}. Database integrity issue - please clean up duplicates.")
+                duplicate_ids = list(User.objects.filter(email__iexact=email).values_list('id', flat=True))
+                logger.error(f"JWT Auth: DUPLICATE USERS with one email: ids={duplicate_ids}. Database integrity issue - please clean up duplicates.")
                 raise exceptions.AuthenticationFailed('Account error. Please contact support.')
 
         except jwt.ExpiredSignatureError:

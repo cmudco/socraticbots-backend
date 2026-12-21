@@ -27,6 +27,8 @@ Every DARE request goes through a client class in `backend/utils/dare_api/`.
   `get_conversations_client`).
 - Never call DARE with `requests` or `httpx` from a view, serializer or service. Add a method to the
   matching client.
+- Never put a `requests` exception's text in a log or a `DareApiError`; it holds the full URL. Name
+  its type instead (`type(error).__name__`).
 - Wrap client calls that should surface as form errors with `handle_dare_api_error`, which turns a
   `DareApiError` into a DRF `ValidationError`.
 
