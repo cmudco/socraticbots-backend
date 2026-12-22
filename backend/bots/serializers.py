@@ -195,7 +195,7 @@ class BotSerializer(serializers.ModelSerializer):
 
         if 'budget' in attrs and attrs['budget'] is not None and attrs['budget'] < budget_used:
             raise serializers.ValidationError({
-                'budget': f'Cannot lower budget below current usage (${budget_used} already spent).'
+                'budget': f'Cannot lower budget below current usage (${budget_used:.2f} already spent).'
             })
 
         return attrs
