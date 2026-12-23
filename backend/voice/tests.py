@@ -105,6 +105,26 @@ class VoiceAgentApiTests(APITestCase):
                 visible_agent_ids = {agent['id'] for agent in list_response.data}
                 self.assertEqual(visible_agent_ids, {self.agent.id, own_agent.id})
 
+    def test_an_agent_opens_only_after_its_code_is_redeemed(self):
+        VoiceAgent.objects.filter(pk=self.agent.pk).update(voice_provider=VoiceProvider.ELEVENLABS)
+        url = f'/api/voice/agents/{self.agent.id}/'
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        start = self.client.post(
+            f'{url}start_conversation/', {'conversation_id': 'park-exam'}, format='json'
+        )
+        self.assertEqual(start.status_code, 404)
+        self.assertFalse(VoiceConversation.objects.exists())
+
+        self.client.post(
+            '/api/voice/agents/redeem_access_code/', {'access_code': 'REFLECT-123'}, format='json'
+        )
+        self.assertEqual(self.client.get(url).status_code, 200)
+        start = self.client.post(
+            f'{url}start_conversation/', {'conversation_id': 'park-exam'}, format='json'
+        )
+        self.assertEqual(start.status_code, 201)
+
     def test_supervisor_cannot_redeem_access_code(self):
         self.client.force_authenticate(self.supervisor)
 

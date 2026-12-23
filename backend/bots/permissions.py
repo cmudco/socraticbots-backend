@@ -1,5 +1,7 @@
 from rest_framework import permissions
 
+from common.permissions import CanManageBot
+
 from .models import BotGroup
 
 
@@ -7,10 +9,10 @@ class BotGroupPermission(permissions.BasePermission):
     """Allow authenticated access generally, but restrict modifications to the owner."""
 
     def has_permission(self, request, view):
-        # Allow all authenticated users to list/retrieve/create
         if not request.user or not request.user.is_authenticated:
             return False
-        return True
+        # Any signed-in user may read or create; other writes need an object check
+        return request.method in permissions.SAFE_METHODS or view.action == 'create' or view.detail
 
     def has_object_permission(self, request, view, obj):
         # Safe methods always allowed
@@ -29,7 +31,7 @@ class BotGroupPermission(permissions.BasePermission):
 
 
 class BotPermission(permissions.BasePermission):
-    """Restrict bot modifications to the bot creator; viewing accessible via queryset rules."""
+    """Reading follows the queryset; every write is for those who manage the bot."""
 
     def has_permission(self, request, view):
         # Auth required
@@ -46,7 +48,8 @@ class BotPermission(permissions.BasePermission):
             except Exception:
                 return False
 
-        return True
+        # Writes without a bot to check are closed
+        return request.method in permissions.SAFE_METHODS or view.detail
 
     def has_object_permission(self, request, view, obj):
         # Safe methods allowed
@@ -57,5 +60,5 @@ class BotPermission(permissions.BasePermission):
         if getattr(view, 'action', None) in {'update', 'partial_update', 'destroy'}:
             return getattr(obj, 'user_id', None) == getattr(request.user, 'id', None)
 
-        return True
+        return CanManageBot().has_object_permission(request, view, obj)
 
