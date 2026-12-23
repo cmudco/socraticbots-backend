@@ -34,64 +34,65 @@ class JWTAuthentication(authentication.BaseAuthentication):
 
         jwt_token = auth_header.replace('Bearer ', '')
 
+        if not settings.DARE_SSO_JWT_KEY:
+            logger.error("JWT Auth: SSO_JWT_KEY is not configured; cannot verify DARE tokens")
+            return None
+
+        # DARE identifies users by email in its JWTs (shared SSO contract)
+        email = self._access_claims(jwt_token).get('email')
+        if not email:
+            return None
+
         try:
-            if not settings.DARE_SSO_JWT_KEY:
-                logger.error("JWT Auth: SSO_JWT_KEY is not configured; cannot verify DARE tokens")
-                return None
-            decoded_token = jwt.decode(
+            user = User.objects.get(email__iexact=email, external_user_id__isnull=False)
+        except User.DoesNotExist:
+            logger.warning("JWT Auth: No DARE-linked user found for the token's email")
+            return None
+        except User.MultipleObjectsReturned:
+            duplicate_ids = list(User.objects.filter(email__iexact=email).values_list('id', flat=True))
+            logger.error(f"JWT Auth: DUPLICATE USERS with one email: ids={duplicate_ids}. Database integrity issue - please clean up duplicates.")
+            raise exceptions.AuthenticationFailed('Account error. Please contact support.')
+
+        # Cache role information on the user object for permission checks
+        user._cached_role, user._cached_is_superuser = self._dare_role(jwt_token)
+        return (user, jwt_token)
+
+    def _access_claims(self, jwt_token):
+        """The claims of a live DARE access token."""
+        try:
+            claims = jwt.decode(
                 jwt_token,
                 settings.DARE_SSO_JWT_KEY,
                 algorithms=['HS256'],
+                audience=settings.DARE_JWT_AUDIENCE,
                 leeway=10,
-                options={'verify_aud': False},
+                options={'require': ['exp']},
             )
-            # Until DARE stamps every token it issues, an unstamped one is still
-            # a DARE session. Once it does, decode with audience=DARE_JWT_AUDIENCE
-            # instead and drop this fallback.
-            if decoded_token.get('aud', settings.DARE_JWT_AUDIENCE) != settings.DARE_JWT_AUDIENCE:
-                raise jwt.InvalidAudienceError('Token is not a DARE session')
-            # DARE identifies users by email in its JWTs (shared SSO contract)
-            email = decoded_token.get('email')
-            if not email:
-                return None
-
-            try:
-                user = User.objects.get(email__iexact=email, external_user_id__isnull=False)
-                logger.debug(f"JWT Auth: Found user {user.id} by email")
-
-                # Fetch platform_role from DARE backend
-                try:
-                    dare_user_info = auth_client.get_user_info(jwt_token)
-                    platform_role = dare_user_info.get('platformRole', 'USER')
-                    is_superuser = dare_user_info.get('isSuperuser', False)
-                    logger.debug(f"JWT Auth: Fetched DARE platformRole for user {user.id}: {platform_role}")
-                except DareApiError as e:
-                    logger.warning(f"JWT Auth: Could not fetch DARE user info, using default role: {e}")
-                    platform_role = 'USER'
-                    is_superuser = False
-
-                # Cache role information on the user object for permission checks
-                user._cached_role = platform_role
-                user._cached_is_superuser = is_superuser
-
-                return (user, jwt_token)
-            except User.DoesNotExist:
-                logger.warning("JWT Auth: No DARE-linked user found for the token's email")
-                return None
-            except User.MultipleObjectsReturned:
-                duplicate_ids = list(User.objects.filter(email__iexact=email).values_list('id', flat=True))
-                logger.error(f"JWT Auth: DUPLICATE USERS with one email: ids={duplicate_ids}. Database integrity issue - please clean up duplicates.")
-                raise exceptions.AuthenticationFailed('Account error. Please contact support.')
-
         except jwt.ExpiredSignatureError:
             logger.warning("JWT Auth: Token has expired")
             raise exceptions.AuthenticationFailed('Token has expired')
         except jwt.InvalidTokenError as e:
             logger.warning(f"JWT Auth: Invalid token - {e}")
             raise exceptions.AuthenticationFailed('Invalid token')
-        except Exception as e:
-            logger.exception(f"JWT Auth: Unexpected error - {e}")
-            return None
+        # A refresh token has the same key and audience but lives for days: only
+        # the renewal and logout endpoints take one.
+        if claims.get('token_type') != 'access':
+            logger.warning("JWT Auth: Not an access token")
+            raise exceptions.AuthenticationFailed('Invalid token')
+        return claims
+
+    def _dare_role(self, jwt_token):
+        """The platform role and superuser flag DARE has for this session."""
+        try:
+            info = auth_client.get_user_info(jwt_token)
+        except DareApiError as e:
+            if e.status_code == 401:
+                logger.warning("JWT Auth: DARE rejected the session")
+                raise exceptions.AuthenticationFailed('Your session has expired.')
+            # DARE is unreachable: the token is good, so carry on with the least role.
+            logger.warning(f"JWT Auth: Could not fetch DARE user info, using default role: {e}")
+            return 'USER', False
+        return info.get('platformRole', 'USER'), info.get('isSuperuser', False)
 
     def authenticate_header(self, request):
         """
