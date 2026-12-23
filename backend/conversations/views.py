@@ -483,7 +483,7 @@ def get_conversation_messages_readonly(request, bot_group_id, bot_id, conversati
 
         # Fetch conversation messages from DARE using internal API
         dare_api = get_conversations_client()
-        conversation_data = dare_api.get_conversation_messages_internal(conversation_id)
+        conversation_data = dare_api.get_conversation_messages_internal(conversation_id, bot_id=bot_id)
 
         logger.info(
             f"Professor {user.id} viewed conversation {conversation_id} "
@@ -526,7 +526,7 @@ def get_anonymous_bot_conversations(request, bot_group_id, bot_id):
         bot_id: ID of the bot
 
     Returns:
-        List of anonymous conversations with conversationId, createdAt, messageCount, sessionId
+        List of anonymous conversations with conversationId, title, createdAt, messageCount, botId
     """
     user = request.user
 
