@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
-[![Django](https://img.shields.io/badge/Django-5.1-092E20.svg)](https://www.djangoproject.com/)
+[![Django](https://img.shields.io/badge/Django-5.2-092E20.svg)](https://www.djangoproject.com/)
 
 > The Django REST API behind **Socratic Bots**: educators build Socratic AI tutors and voice exams,
 > students learn with them, and DARE does the heavy lifting.
@@ -119,7 +119,7 @@ must match DARE, follow [docs/tutorials/quickstart.md](docs/tutorials/quickstart
 
 ## Tech stack
 
-- **Django 5.1** and **Django REST Framework**, camelCase JSON on the wire
+- **Django 5.2** and **Django REST Framework**, camelCase JSON on the wire
 - **DARE-issued JWTs** verified with PyJWT; SimpleJWT for token plumbing
 - **SQLite** for local development, **PostgreSQL** in production
 - **WhiteNoise** for static files, **Gunicorn** in the container
@@ -133,7 +133,7 @@ must match DARE, follow [docs/tutorials/quickstart.md](docs/tutorials/quickstart
   `access_codes`, `notes`, `conversations`, `wallet`, and `voice`
 - `backend/utils/dare_api/` — the only place that talks to DARE
 - `Dockerfile`, `docker/entrypoint.sh` and `docker-compose.yml` — the backend plus PostgreSQL
-- `requirements.txt` and `env.example`
+- `requirements.in` (what the backend uses), `requirements.txt` (its lock file) and `env.example`
 - Agent configuration in `AGENTS.md` and `.agents/`
 
 ## What is not included in this repo?
