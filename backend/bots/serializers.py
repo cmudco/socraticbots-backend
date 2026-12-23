@@ -3,9 +3,33 @@ from rest_framework import serializers
 from django.db import models
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from access_codes.models import SubscriptionCodeAcceptance
+from common.permissions import CanManageBot
 
 
-class BotGroupSerializer(serializers.ModelSerializer):
+class ManagedAccessCodeSerializer(serializers.ModelSerializer):
+    """Base for bots and bot groups: only those who manage one see its access code."""
+    access_code = serializers.SerializerMethodField()
+
+    def _can_manage(self, obj):
+        return CanManageBot().has_object_permission(self.context['request'], None, obj)
+
+    def get_access_code(self, obj):
+        """Get the access code for this bot or bot group, if any"""
+        if not self._can_manage(obj):
+            return None
+        access_code = obj.subscription_codes.first()
+        if access_code is None:
+            return None
+        return {
+            'code': access_code.code,
+            'limit': access_code.limit,
+            'used': access_code.acceptances.count(),
+            'created_at': access_code.created_at,
+            'created_by': access_code.created_by.email,
+        }
+
+
+class BotGroupSerializer(ManagedAccessCodeSerializer):
     """
     Serializer for BotGroup (formerly Book)
     """
@@ -16,8 +40,6 @@ class BotGroupSerializer(serializers.ModelSerializer):
     owner_dare_id = serializers.IntegerField(source='owner.external_user_id', read_only=True)
     # Whether current user has redeemed access (group or any bot in group)
     redeemed = serializers.SerializerMethodField()
-    # Access code for the bot group
-    access_code = serializers.SerializerMethodField()
 
     class Meta:
         model = BotGroup
@@ -30,23 +52,6 @@ class BotGroupSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data['owner'] = self.context['request'].user
         return super().create(validated_data)
-
-    def get_access_code(self, obj):
-        """Get the access code for this bot group, if any"""
-        try:
-            access_code_obj = obj.subscription_codes.first()
-            if access_code_obj:
-                used_count = SubscriptionCodeAcceptance.objects.filter(subscription_code=access_code_obj).count()
-                return {
-                    'code': access_code_obj.code,
-                    'limit': access_code_obj.limit,
-                    'used': used_count,
-                    'created_at': access_code_obj.created_at,
-                    'created_by': access_code_obj.created_by.email if access_code_obj.created_by else None
-                }
-            return None
-        except AttributeError:
-            return None
 
     def get_redeemed(self, obj):
         try:
@@ -120,7 +125,7 @@ class BotQuickPromptSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class BotSerializer(serializers.ModelSerializer):
+class BotSerializer(ManagedAccessCodeSerializer):
     """
     Serializer for Bot (formerly Chapter)
     """
@@ -129,7 +134,6 @@ class BotSerializer(serializers.ModelSerializer):
     theme = BotThemeSerializer(read_only=True)
     quick_prompts = BotQuickPromptSerializer(many=True, read_only=True)
     files_count = serializers.SerializerMethodField()
-    access_code = serializers.SerializerMethodField()
     # Expose creator id (user id) so frontend can restrict actions
     created_by_id = serializers.IntegerField(source='user.id', read_only=True)
     # Expose creator's DARE user ID for file_owner_id in chat requests
@@ -203,23 +207,6 @@ class BotSerializer(serializers.ModelSerializer):
     def get_files_count(self, obj):
         return len(obj.dare_file_ids) if obj.dare_file_ids else 0
     
-    def get_access_code(self, obj):
-        """Get the access code for this bot, if any"""
-        try:
-            access_code_obj = obj.subscription_codes.first()
-            if access_code_obj:
-                used_count = SubscriptionCodeAcceptance.objects.filter(subscription_code=access_code_obj).count()
-                return {
-                    'code': access_code_obj.code,
-                    'limit': access_code_obj.limit,
-                    'used': used_count,
-                    'created_at': access_code_obj.created_at,
-                    'created_by': access_code_obj.created_by.email if access_code_obj.created_by else None
-                }
-            return None
-        except AttributeError:
-            return None
-
     def get_redeemed(self, obj):
         """Return True if the current user has redeemed an access code that grants access to this bot."""
         try:
@@ -256,16 +243,35 @@ class BotDetailSerializer(BotSerializer):
         fields = BotSerializer.Meta.fields + ['bot_group']
 
 
+class PublicBotSerializer(BotSerializer):
+    """What the public chat page shows or sends to DARE for a signed-out visitor."""
+
+    class Meta:
+        model = Bot
+        fields = [
+            'id', 'title', 'subject', 'topic', 'theme', 'prompts', 'quick_prompts',
+            'model_preference', 'created_by_dare_id', 'dare_file_ids', 'is_advanced',
+            'web_search_enabled', 'rag_mode', 'max_context_snippets',
+            'document_similarity_threshold', 'chat_history_limit', 'tracking_history_limit',
+            'budget', 'budget_used',
+        ]
+
+
 class BotGroupDetailSerializer(BotGroupSerializer):
     """
     Detailed serializer for BotGroup with bots
     """
     bots = serializers.SerializerMethodField()
-    collaborators = serializers.StringRelatedField(many=True, read_only=True)
+    collaborators = serializers.SerializerMethodField()
     
     class Meta(BotGroupSerializer.Meta):
         fields = BotGroupSerializer.Meta.fields + ['bots', 'collaborators']
     
+    def get_collaborators(self, obj):
+        """Collaborators' emails for those who manage the group, names for everyone else"""
+        field = 'email' if self._can_manage(obj) else 'name'
+        return [getattr(user, field) for user in obj.collaborators.all()]
+
     def get_bots(self, obj):
         """Get only bots the user has access to"""
         user = self.context['request'].user
