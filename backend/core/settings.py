@@ -210,6 +210,10 @@ REST_FRAMEWORK = {
         'anon': '100/day',
         'user': '1000/day',
         'auth': '5/minute',  # Specific for auth endpoints
+        # Per address, which a whole campus may share (users/views.py).
+        'sign_in': '120/minute',
+        'session_renewal': '1200/minute',
+        'session_end': '300/minute',
     },
     'DEFAULT_VERSIONING_CLASS': 'rest_framework.versioning.URLPathVersioning',
     'DEFAULT_VERSION': 'v1',
@@ -323,14 +327,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # WhiteNoise configuration
 WHITENOISE_USE_FINDERS = True
-
-REST_FRAMEWORK_SIMPLEJWT = {
-    'AUTH_COOKIE': 'refresh_token',
-    'AUTH_COOKIE_SECURE': True,
-    'AUTH_COOKIE_HTTP_ONLY': True,
-    'AUTH_COOKIE_SAMESITE': 'Lax',
-    'AUTH_COOKIE_PATH': '/api/users/token/refresh/',
-}
 
 # Logging configuration
 LOGGING = {

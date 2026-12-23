@@ -46,10 +46,11 @@ class JWTAuthentication(authentication.BaseAuthentication):
         try:
             user = User.objects.get(email__iexact=email, external_user_id__isnull=False)
         except User.DoesNotExist:
-            logger.warning(f"JWT Auth: No DARE-linked user found with email={email}")
+            logger.warning("JWT Auth: No DARE-linked user found for the token's email")
             return None
         except User.MultipleObjectsReturned:
-            logger.error(f"JWT Auth: DUPLICATE USERS with email={email}. Database integrity issue - please clean up duplicates.")
+            duplicate_ids = list(User.objects.filter(email__iexact=email).values_list('id', flat=True))
+            logger.error(f"JWT Auth: DUPLICATE USERS with one email: ids={duplicate_ids}. Database integrity issue - please clean up duplicates.")
             raise exceptions.AuthenticationFailed('Account error. Please contact support.')
 
         # Cache role information on the user object for permission checks

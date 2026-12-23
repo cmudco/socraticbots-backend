@@ -2,14 +2,12 @@
 from django.urls import path
 from .views import (
     RegisterView, UserDetailView, 
-    CookieTokenObtainPairView, CookieTokenRefreshView, 
-    CookieTokenVerifyView, LogoutView, authenticate_with_dare, user_info, forgot_password,
+    authenticate_with_dare, refresh_with_dare, logout_with_dare, user_info, forgot_password,
     # Notification proxy views
     get_notifications, get_notification_stats, mark_notification_read,
     mark_all_notifications_read, clear_all_notifications,
     internal_delete_user
 )
-from django.views.decorators.csrf import csrf_protect
 
 urlpatterns = [
     path('register/', RegisterView.as_view(), name='register'),
@@ -22,9 +20,8 @@ urlpatterns = [
     
     # Replace standard token views with DARE forwarding
     path('token/', authenticate_with_dare, name='token_obtain_pair'),
-    path('token/refresh/', csrf_protect(CookieTokenRefreshView.as_view()), name='token_refresh'),
-    path('token/verify/', csrf_protect(CookieTokenVerifyView.as_view()), name='token_verify'),
-    path('logout/', LogoutView.as_view(), name='logout'),
+    path('token/refresh/', refresh_with_dare, name='token_refresh'),
+    path('logout/', logout_with_dare, name='logout'),
 
     # Internal service-to-service endpoint (DARE account expunge)
     path('internal/delete-user/', internal_delete_user, name='internal_delete_user'),

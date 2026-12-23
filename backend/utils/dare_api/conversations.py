@@ -62,9 +62,8 @@ class DareConversationsClient(BaseDareApiClient):
 
             logger.info(
                 "Creating conversation in DARE backend at %s with ID: %s, "
-                "bot_id: %s, session: %s, access_code: %s",
-                url, conversation_id, bot_id, anonymous_session_id,
-                access_code,
+                "bot_id: %s",
+                url, conversation_id, bot_id,
             )
 
             response = requests.post(url, headers=headers, json=data)
@@ -83,8 +82,8 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Request error creating conversation: {str(e)}")
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            logger.error(f"Request error creating conversation: {type(e).__name__}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def create_conversation_with_id(self, conversation_id: str) -> Dict[str, Any]:
         """
@@ -124,7 +123,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def get_conversation_messages(self, conversation_id: str) -> List[Dict[str, Any]]:
         """
@@ -153,7 +152,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def update_conversation(self, conversation_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -182,7 +181,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def delete_conversation(self, conversation_id: str) -> bool:
         """
@@ -210,7 +209,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def delete_message(self, message_id: str) -> bool:
         """Soft-delete a message in DARE so it drops out of the conversation history."""
@@ -230,7 +229,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
     def export_conversation_pdf(self, conversation_id: str):
         """Export conversation as PDF from DARE backend."""
@@ -250,7 +249,7 @@ class DareConversationsClient(BaseDareApiClient):
                 error_msg = self._parse_dare_error(response)
                 raise DareApiError(message=error_msg, status_code=response.status_code)
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
     
     def get_conversations_by_bot_id(self, bot_id: int, anonymous_session_id: str = None) -> List[Dict[str, Any]]:
         """
@@ -271,7 +270,7 @@ class DareConversationsClient(BaseDareApiClient):
             if anonymous_session_id:
                 params['anonymous_session_id'] = anonymous_session_id
 
-            logger.info(f"Querying DARE conversations with bot_id={bot_id}, session={anonymous_session_id}")
+            logger.info(f"Querying DARE conversations with bot_id={bot_id}")
 
             response = requests.get(url, headers=headers, params=params)
 
@@ -289,7 +288,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
     def get_user_conversations_for_bot(self, user_id: int, bot_id: int) -> List[Dict[str, Any]]:
         """
@@ -330,7 +329,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
     def get_conversation_messages_internal(self, conversation_id: str) -> Dict[str, Any]:
         """
@@ -364,7 +363,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
     def get_anonymous_conversations_for_bot(self, bot_id: int) -> List[Dict[str, Any]]:
         """
@@ -400,7 +399,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
     def get_models(self) -> List[Dict[str, Any]]:
         """
@@ -427,7 +426,7 @@ class DareConversationsClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            raise DareApiError(f"Failed to connect to DARE backend: {str(e)}")
+            raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
 
 # Create global instance - can be used with or without token
