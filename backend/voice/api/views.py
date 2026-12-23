@@ -87,11 +87,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         """Return agents the user can access via any scope."""
-        user = self.request.user
-        if self.action == 'list':
-            return get_accessible_agents_queryset(user)
-        # For detail/action views, broad queryset — permission checked per-action
-        return VoiceAgent.objects.filter(is_deleted=False)
+        return get_accessible_agents_queryset(self.request.user)
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -427,7 +423,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             user=request.user,
             defaults={"max_attempts": agent.default_max_attempts},
         )
-        logger.info(f"User {request.user.email} redeemed access code for agent {agent.id}")
+        logger.info(f"User {request.user.id} redeemed access code for agent {agent.id}")
 
         return Response(
             VoiceAgentSerializer(agent, context={'request': request}).data,

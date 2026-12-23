@@ -7,6 +7,7 @@ from utils.dare_api.notifications import DareNotificationsClient
 @override_settings(
     DARE_BACKEND_URL="https://dare.example",
     SOCRATIC_BOTS_BACKEND_URL="https://socratic.example",
+    DARE_INTERNAL_KEY="shared-secret",
 )
 class NotificationProxyClientTests(SimpleTestCase):
     @patch("utils.dare_api.notifications.requests.get")
@@ -27,6 +28,7 @@ class NotificationProxyClientTests(SimpleTestCase):
                 "Content-Type": "application/json",
                 "Origin": "https://socratic.example",
                 "Referer": "https://socratic.example",
+                "X-Internal-Key": "shared-secret",
                 "Authorization": "Bearer test-token",
             },
             params={"exclude_expired": "true", "include_read": "true"},
