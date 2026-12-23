@@ -200,6 +200,14 @@ cd backend
 sudo systemctl restart socraticbots-backend
 ```
 
+`requirements.in` lists what the backend uses. `requirements.txt` is written from it and fixes the
+exact version of every package. After changing `requirements.in`, or to take in security updates:
+
+```bash
+uv pip compile requirements.in --universal --python-version 3.10 --upgrade -o requirements.txt
+uvx pip-audit -r requirements.txt --no-deps --disable-pip
+```
+
 When a release changes the API that DARE or the frontend uses, deploy DARE first, then this
 backend, then the frontend.
 
