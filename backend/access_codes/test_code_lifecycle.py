@@ -1,0 +1,128 @@
+"""Limits, and what deleting a code means for the students who redeemed it."""
+
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient, APITestCase
+
+from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
+from bots.models import Bot, BotGroup
+
+SYNC = 'access_codes.services.auth_client.sync_access_code_to_dare'
+REDEEM_URL = '/api/access-codes/redeem/'
+REGISTER_URL = '/api/access-codes/register/'
+
+
+def make_user(name, role):
+    users = get_user_model().objects
+    user = users.create_user(
+        email=f'{name}@example.com', name=name, password='local-test',
+        external_user_id=users.count() + 1,
+    )
+    user._cached_role = role
+    return user
+
+
+class CodeLifecycleTests(APITestCase):
+    def setUp(self):
+        self.teacher = make_user('teacher', 'CREATOR')
+        self.student = make_user('student', 'SB_USER')
+        self.group = BotGroup.objects.create(owner=self.teacher, title='National parks')
+        self.bot = Bot.objects.create(
+            user=self.teacher, bot_group=self.group, title='Ranger', subject='Parks', topic='Trails'
+        )
+        self.group_url = f'/api/bot-groups/{self.group.pk}/'
+        self.bot_url = f'{self.group_url}bots/{self.bot.pk}/'
+        self.targets = ((self.bot_url, {'bot': self.bot}), (self.group_url, {'bot_group': self.group}))
+        patcher = patch(SYNC)
+        self.sync = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _as(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client
+
+    def _save(self, url, **fields):
+        response = self._as(self.teacher).patch(url, fields, format='json')
+        self.assertEqual(response.status_code, 200)
+
+    def _redeem(self, user, code):
+        return self._as(user).post(REDEEM_URL, {'access_code': code}, format='json').status_code
+
+    def _opens(self, user):
+        return self._as(user).get(self.bot_url).status_code == 200
+
+    def test_a_limit_of_zero_lets_everyone_in(self):
+        for url, target in self.targets:
+            with self.subTest(url=url):
+                self._save(url, access_code='TRAILS', access_code_limit=0)
+
+                self.assertEqual(self._redeem(self.student, 'TRAILS'), 201)
+                SubscriptionCode.objects.filter(**target).delete()
+
+    def test_any_other_limit_is_enforced(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=1)
+
+        self.assertEqual(self._redeem(self.student, 'TRAILS'), 201)
+        self.assertEqual(self._redeem(make_user('late', 'SB_USER'), 'TRAILS'), 400)
+
+    def test_signing_up_with_an_unlimited_code_opens_the_bot(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=0)
+        dare = {'exists': True, 'availableSlots': 9999, 'defaultRole': 'SB_USER'}
+        with (
+            patch('access_codes.serializers.auth_client.check_access_code_exists', return_value=dare),
+            patch('access_codes.serializers.auth_client.register_user', return_value={}),
+        ):
+            response = APIClient().post(REGISTER_URL, {
+                'name': 'New', 'email': 'new@example.com', 'password': 'local-test-1',
+                'confirm_password': 'local-test-1', 'access_code': 'TRAILS',
+            }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            SubscriptionCodeAcceptance.objects.filter(user__email='new@example.com').exists()
+        )
+
+    def test_deleting_a_code_keeps_the_students_who_joined(self):
+        for url, _ in self.targets:
+            with self.subTest(url=url):
+                student = make_user(f'joined{len(url)}', 'SB_USER')
+                self._save(url, access_code='TRAILS', access_code_limit=5)
+                self._redeem(student, 'TRAILS')
+
+                self._save(url, access_code='', access_code_limit=0)
+
+                self.assertEqual(self.sync.call_args.kwargs['action'], 'delete')
+                self.assertEqual(self.sync.call_args.kwargs['access_code'], 'TRAILS')
+                self.assertTrue(self._opens(student))
+                self.assertEqual(self._redeem(self.student, 'TRAILS'), 400)
+
+    def test_a_deleted_code_can_be_used_again_anywhere(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
+        self._redeem(self.student, 'TRAILS')
+        self._save(self.bot_url, access_code='')
+        self._save(self.group_url, access_code='TRAILS')
+        self._save(self.bot_url, access_code='SUMMIT')
+
+        self.assertTrue(self._opens(self.student))
+        self.assertEqual(self._redeem(make_user('second', 'SB_USER'), 'SUMMIT'), 201)
+
+    def test_code_and_limit_change_on_their_own(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
+        self._save(self.bot_url, access_code_limit=9)
+        code = SubscriptionCode.objects.get()
+        self.assertEqual((code.code, code.limit), ('TRAILS', 9))
+
+        self._save(self.bot_url, access_code='SUMMIT')
+        code.refresh_from_db()
+        self.assertEqual((code.code, code.limit), ('SUMMIT', 9))
+        self.assertEqual(self.sync.call_args.kwargs['max_capacity'], 9)
+
+    def test_the_students_list_of_codes_survives_a_deletion(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
+        self._redeem(self.student, 'TRAILS')
+        self._save(self.bot_url, access_code='')
+
+        listed = self._as(self.student).get('/api/access-codes/my-list/').json()['redeemedCodes']
+        self.assertEqual([(row['code'], row['targetType']) for row in listed], [(None, 'bot')])

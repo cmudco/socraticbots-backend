@@ -75,9 +75,7 @@ class RedeemSubscriptionCodeSerializer(serializers.Serializer):
             if SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code, user=user).exists():
                 raise serializers.ValidationError("You have already redeemed this access code")
 
-            # Enforce limit for subscription codes (0 means no redemptions allowed)
-            used = SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code).count()
-            if used >= subscription_code.limit:
+            if not subscription_code.has_room:
                 raise serializers.ValidationError("This access code has reached its redemption limit")
 
             # If professor already owns or collaborates on the target, do not allow redemption
@@ -251,8 +249,7 @@ class RegistrationSerializer(serializers.Serializer):
         try:
             subscription_code = SubscriptionCode.objects.get(code=value)
             # Only subscribe if there's capacity (soft check - don't fail if at limit)
-            used = SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code).count()
-            if used < subscription_code.limit:
+            if subscription_code.has_room:
                 self._subscription_code = subscription_code
                 logger.info(f"Found matching SB subscription code: {value} - will auto-subscribe")
             else:

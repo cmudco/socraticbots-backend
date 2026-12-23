@@ -7,8 +7,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 from .serializers import RegistrationSerializer, RegistrationSuccessSerializer, SubscriptionCodeSerializer, RedeemSubscriptionCodeSerializer, RedeemSuccessSerializer
+from .services import delete_code, set_code
 from users.authentication import JWTAuthentication
-from utils.dare_api import auth_client, DareApiError
 from bots.models import Bot, BotGroup
 from voice.access_codes import live_agents_for_code
 import string
@@ -208,35 +208,9 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
             # Generate unique code
             code = generate_unique_code()
 
-        # Check if bot already has an access code
-        existing_access_code = SubscriptionCode.objects.filter(bot=bot).first()
-        
-        if existing_access_code:
-            # Update existing access code
-            existing_access_code.code = code
-            if limit_value is not None:
-                existing_access_code.limit = limit_value
-            existing_access_code.save()
-            access_code = existing_access_code
-        else:
-            # Create new access code
-            access_code = SubscriptionCode.objects.create(
-                code=code,
-                bot=bot,
-                created_by=user,
-                limit=(limit_value if limit_value is not None else 0)
-            )
-
-        # Serialize and return the access code
-        serializer = SubscriptionCodeSerializer(access_code)
-
-        # Sync to DARE
         user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
-        auth_client.sync_access_code_to_dare(
-            user_token=user_token,
-            access_code=access_code.code,
-            max_capacity=access_code.limit,
-        )
+        access_code = set_code({'bot': bot}, code, limit_value, user=user, user_token=user_token)
+        serializer = SubscriptionCodeSerializer(access_code)
 
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -280,7 +254,7 @@ def get_bot_access_code(request, bot_group_id, bot_id):
             )
 
         # Get the access code for this bot
-        access_code = SubscriptionCode.objects.filter(bot=bot).first()
+        access_code = SubscriptionCode.objects.filter(bot=bot, code__isnull=False).first()
         
         if access_code:
             serializer = SubscriptionCodeSerializer(access_code)
@@ -330,17 +304,8 @@ def delete_bot_access_code(request, bot_group_id, bot_id):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Get and delete the access code for this bot
-        access_code = SubscriptionCode.objects.filter(bot=bot).first()
-        
-        if access_code:
-            # Deactivate in DARE before deleting locally
-            user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=access_code.code, action="delete"
-            )
-            access_code.delete()
+        user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
+        if delete_code({'bot': bot}, user_token=user_token):
             return Response(
                 {'message': 'Bot access code deleted successfully'},
                 status=status.HTTP_204_NO_CONTENT

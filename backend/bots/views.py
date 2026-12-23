@@ -10,8 +10,9 @@ from rest_framework.decorators import action, api_view, permission_classes, thro
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
-from utils.dare_api import models_client, files_client, auth_client
+from access_codes.models import SubscriptionCodeAcceptance
+from access_codes.services import update_access_code
+from utils.dare_api import models_client, files_client
 from utils.dare_api.base import DareApiError
 from utils.internal_auth import require_internal_key
 
@@ -105,7 +106,9 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
 
         # Handle access code update if provided
-        self._update_access_code_if_provided(instance, request.data)
+        update_access_code(
+            {'bot_group': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
 
         # Perform update and return refreshed data
         self.perform_update(serializer)
@@ -116,66 +119,6 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         """Extract the user's JWT token from the current request."""
         auth_header = self.request.META.get('HTTP_AUTHORIZATION', '')
         return auth_header.replace('Bearer ', '')
-
-    def _update_access_code_if_provided(self, bot_group, data):
-        """Update bot group access code if access_code or access_code_limit is in request."""
-        if 'access_code' not in data and 'access_code_limit' not in data:
-            return
-
-        code = data.get('access_code')
-        limit = self._normalize_limit(data.get('access_code_limit'))
-        user_token = self._get_user_token()
-
-        # Delete if code is empty or None
-        if code == "" or code is None:
-            # Deactivate in DARE if there was a previous code
-            existing = SubscriptionCode.objects.filter(bot_group=bot_group).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code, action="delete"
-                )
-            SubscriptionCode.objects.filter(bot_group=bot_group).delete()
-            return
-
-        # Create or update access code
-        if code and code.strip():
-            SubscriptionCode.objects.update_or_create(
-                bot_group=bot_group,
-                defaults={
-                    'code': code.strip(),
-                    'limit': limit if limit is not None else 0,
-                    'created_by': self.request.user,
-                }
-            )
-            # Sync to DARE
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=code.strip(),
-                max_capacity=limit if limit is not None else 0,
-            )
-        # Update limit only if code not changing
-        elif limit is not None:
-            SubscriptionCode.objects.filter(bot_group=bot_group).update(limit=limit)
-            # Also sync updated limit to DARE
-            existing = SubscriptionCode.objects.filter(bot_group=bot_group).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code,
-                    max_capacity=limit,
-                )
-
-    def _normalize_limit(self, limit_value):
-        """Convert limit to int, handling empty string and invalid values"""
-        if limit_value is None:
-            return None
-        if limit_value == "":
-            return 0
-        try:
-            return int(limit_value)
-        except (TypeError, ValueError):
-            return None
 
     @action(detail=True, methods=['post'])
     def add_collaborator(self, request, pk=None):
@@ -320,8 +263,9 @@ class BotViewSet(viewsets.ModelViewSet):
         
         # Handle inline fields using existing helper methods
         # Access code handling
-        if 'access_code' in request.data or 'access_code_limit' in request.data:
-            self._update_access_code_if_provided(bot, request.data)
+        update_access_code(
+            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
+        )
         
         # Model preferences
         self._update_model_preferences_if_provided(bot, request.data)
@@ -359,7 +303,9 @@ class BotViewSet(viewsets.ModelViewSet):
         )
 
         # Update nested resources if provided
-        self._update_access_code_if_provided(instance, request.data)
+        update_access_code(
+            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
         self._update_model_preferences_if_provided(instance, request.data)
         self._update_prompts_if_provided(instance, request.data)
         self._update_theme_if_provided(instance, request.data)
@@ -433,66 +379,6 @@ class BotViewSet(viewsets.ModelViewSet):
         auth_header = self.request.META.get('HTTP_AUTHORIZATION', '')
         return auth_header.replace('Bearer ', '')
 
-    def _update_access_code_if_provided(self, bot, data):
-        """Update bot access code if access_code or access_code_limit is in request."""
-        if 'access_code' not in data and 'access_code_limit' not in data:
-            return
-
-        code = data.get('access_code')
-        limit = self._normalize_limit(data.get('access_code_limit'))
-        user_token = self._get_user_token()
-
-        # Delete if code is empty or None
-        if code == "" or code is None:
-            # Deactivate in DARE if there was a previous code
-            existing = SubscriptionCode.objects.filter(bot=bot).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code, action="delete"
-                )
-            SubscriptionCode.objects.filter(bot=bot).delete()
-            return
-
-        # Create or update access code
-        if code and code.strip():
-            SubscriptionCode.objects.update_or_create(
-                bot=bot,
-                defaults={
-                    'code': code.strip(),
-                    'limit': limit if limit is not None else 0,
-                    'created_by': self.request.user,
-                }
-            )
-            # Sync to DARE
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=code.strip(),
-                max_capacity=limit if limit is not None else 0,
-            )
-        # Update limit only if code not changing
-        elif limit is not None:
-            SubscriptionCode.objects.filter(bot=bot).update(limit=limit)
-            # Also sync updated limit to DARE
-            existing = SubscriptionCode.objects.filter(bot=bot).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code,
-                    max_capacity=limit,
-                )
-
-    def _normalize_limit(self, limit_value):
-        """Convert limit to int, handling empty string and invalid values"""
-        if limit_value is None:
-            return None
-        if limit_value == "":
-            return 0
-        try:
-            return int(limit_value)
-        except (TypeError, ValueError):
-            return None
-    
     @action(detail=True, methods=['post'])
     def attach_files(self, request, pk=None, bot_group_pk=None):
         """Attach DARE files to a bot"""
