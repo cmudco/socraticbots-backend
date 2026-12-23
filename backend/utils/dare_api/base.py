@@ -35,6 +35,7 @@ class BaseDareApiClient:
             'Content-Type': 'application/json',
             'Origin': self.socratic_backend_url,
             'Referer': self.socratic_backend_url,
+            'X-Internal-Key': settings.DARE_INTERNAL_KEY,
         }
         
         if user_token:
@@ -81,8 +82,7 @@ class BaseDareApiClient:
                 return str(dare_error)
                 
         except (ValueError, TypeError):
-            # If response is not JSON, return the raw text
-            return f"DARE API failed: {response.text}"
+            return f"DARE API failed with status {response.status_code}"
     
     def _clean_field_name(self, field: str) -> str:
         """Convert API field names to user-friendly names"""

@@ -135,3 +135,15 @@ class SignInTests(TestCase):
         self.assertEqual(response.json()['access'], 'a1')
         self.assertNotIn('refresh', response.json())
         self.assertEqual(response.cookies[session_cookie.NAME].value, R1)
+
+    def test_sign_in_logs_the_account_by_id_not_by_email(self, post):
+        cache.clear()
+        user = {'id': 7, 'email': 'ranger@example.com', 'name': 'Ranger'}
+        post.return_value = _dare(200, {'access': 'a1', 'refresh': '', 'user': user}, cookie=R1)
+
+        with self.assertLogs('security') as local, self.assertLogs('utils.dare_api') as dare:
+            _browser(None).post(LOGIN, {'email': user['email'], 'password': 'x'}, format='json')
+
+        logs = '\n'.join(local.output + dare.output)
+        self.assertIn('DARE login (ID 7)', logs)
+        self.assertNotIn(user['email'], logs)
