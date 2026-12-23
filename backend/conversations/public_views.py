@@ -29,7 +29,7 @@ class PublicBotViewSet(viewsets.ViewSet):
     def get_info(self, request, pk=None):
         """
         Get public bot information (no authentication required).
-        Returns only what the public chat page shows or sends to DARE.
+        Returns only what the public chat page shows.
         """
         try:
             bot = get_object_or_404(Bot, id=pk)
@@ -108,8 +108,6 @@ class PublicBotViewSet(viewsets.ViewSet):
                         'This bot has reached its usage cap. Please try again '
                         'later or contact the creator.'
                     ),
-                    'budgetUsed': str(bot.budget_used),
-                    'budget': str(bot.budget),
                 }, status=status.HTTP_402_PAYMENT_REQUIRED)
 
             # For public bots, we need to use a system token or create temp token
