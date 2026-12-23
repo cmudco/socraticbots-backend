@@ -64,9 +64,9 @@ class DareNotificationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error fetching notifications from DARE: {str(e)}")
+            logger.error(f"Error fetching notifications from DARE: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to fetch notifications: {str(e)}"
+                message=f"Failed to fetch notifications: {type(e).__name__}"
             )
     
     def get_notification_stats(self, user_token: str) -> Dict[str, Any]:
@@ -99,9 +99,9 @@ class DareNotificationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error fetching notification stats from DARE: {str(e)}")
+            logger.error(f"Error fetching notification stats from DARE: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to fetch notification stats: {str(e)}"
+                message=f"Failed to fetch notification stats: {type(e).__name__}"
             )
     
     def mark_notification_as_read(self, notification_id: int, user_token: str) -> Dict[str, Any]:
@@ -135,9 +135,9 @@ class DareNotificationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error marking notification as read in DARE: {str(e)}")
+            logger.error(f"Error marking notification as read in DARE: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to mark notification as read: {str(e)}"
+                message=f"Failed to mark notification as read: {type(e).__name__}"
             )
     
     def mark_all_as_read(self, user_token: str) -> Dict[str, Any]:
@@ -170,9 +170,9 @@ class DareNotificationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error marking all notifications as read in DARE: {str(e)}")
+            logger.error(f"Error marking all notifications as read in DARE: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to mark all notifications as read: {str(e)}"
+                message=f"Failed to mark all notifications as read: {type(e).__name__}"
             )
     
     def clear_all_notifications(self, user_token: str) -> Dict[str, Any]:
@@ -205,9 +205,9 @@ class DareNotificationsClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error clearing notifications in DARE: {str(e)}")
+            logger.error(f"Error clearing notifications in DARE: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to clear notifications: {str(e)}"
+                message=f"Failed to clear notifications: {type(e).__name__}"
             )
 
 

@@ -238,7 +238,7 @@ class WebhookService:
                 tag_labels=['Exam Transcript']
             )
             logger.info(
-                f"Uploaded transcript to DARE for user {dare_user_id}: {filename}"
+                f"Uploaded transcript of conversation {conversation.id} to DARE for user {dare_user_id}"
             )
 
         except DareApiError as e:
