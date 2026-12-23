@@ -6,7 +6,6 @@ import logging
 from typing import Dict, Any, List, Optional
 
 import requests
-from django.conf import settings
 from django.http import HttpResponse
 
 from .base import BaseDareApiClient, DareApiError
@@ -306,10 +305,7 @@ class DareConversationsClient(BaseDareApiClient):
         """
         try:
             url = f"{self.base_url}/api/internal/user-conversations/"
-            headers = {
-                'Content-Type': 'application/json',
-                'X-Internal-Key': getattr(settings, 'DARE_INTERNAL_KEY', ''),
-            }
+            headers = self._get_headers()
             params = {
                 'user_id': user_id,
                 'bot_id': bot_id,
@@ -331,7 +327,7 @@ class DareConversationsClient(BaseDareApiClient):
         except requests.RequestException as e:
             raise DareApiError(f"Failed to connect to DARE backend: {type(e).__name__}")
 
-    def get_conversation_messages_internal(self, conversation_id: str) -> Dict[str, Any]:
+    def get_conversation_messages_internal(self, conversation_id: str, bot_id: int) -> Dict[str, Any]:
         """
         Fetch messages for a specific conversation using internal service key.
 
@@ -340,18 +336,16 @@ class DareConversationsClient(BaseDareApiClient):
 
         Args:
             conversation_id: DARE conversation ID
+            bot_id: The bot the caller was authorized for; DARE answers only for its chats
 
         Returns:
             Dict with conversationId, title, messages list, and totalCount
         """
         try:
             url = f"{self.base_url}/api/internal/conversations/{conversation_id}/messages/"
-            headers = {
-                'Content-Type': 'application/json',
-                'X-Internal-Key': getattr(settings, 'DARE_INTERNAL_KEY', ''),
-            }
+            headers = self._get_headers()
 
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, params={'bot_id': bot_id})
 
             if response.status_code == 200:
                 return response.json()
@@ -367,16 +361,16 @@ class DareConversationsClient(BaseDareApiClient):
 
     def get_anonymous_conversations_for_bot(self, bot_id: int) -> List[Dict[str, Any]]:
         """
-        Fetch all anonymous conversations for a specific bot using JWT authentication.
+        Fetch all anonymous conversations for a specific bot.
 
-        This method uses the professor's JWT token for authentication,
-        allowing professors to view anonymous public bot conversations.
+        DARE trusts the X-Internal-Key, so the caller must have checked that the
+        professor owns or collaborates on the bot.
 
         Args:
             bot_id: Socratic Bot ID to filter by
 
         Returns:
-            List of conversation dictionaries with conversationId, createdAt, messageCount, sessionId
+            List of conversation dictionaries with conversationId, title, createdAt, messageCount, botId
         """
         try:
             url = f"{self.base_url}/api/anonymous-conversations/"
@@ -389,8 +383,11 @@ class DareConversationsClient(BaseDareApiClient):
 
             if response.status_code == 200:
                 data = response.json()
-                conversations = data.get('conversations', [])
-                return conversations
+                # The session id is the visitor's own key to the chat.
+                return [
+                    {field: value for field, value in conversation.items() if field != 'sessionId'}
+                    for conversation in data.get('conversations', [])
+                ]
             else:
                 error_msg = self._parse_dare_error(response)
                 raise DareApiError(
