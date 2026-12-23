@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
+from utils.internal_auth import has_internal_key
 from voice.api.serializers import (
     MistralConversationEndedSerializer,
     MistralConversationStartedSerializer,
@@ -25,12 +26,6 @@ from voice.constants import ConversationStatus
 from voice.services.session_service import VoiceSessionService
 
 logger = logging.getLogger(__name__)
-
-
-def _has_valid_runtime_key(request) -> bool:
-    expected_key = getattr(settings, 'DARE_INTERNAL_KEY', '')
-    received_key = request.headers.get('X-Internal-Key', '')
-    return bool(expected_key and received_key == expected_key)
 
 
 def _reject_invalid_runtime_key() -> Response:
@@ -46,7 +41,7 @@ def _reject_invalid_runtime_key() -> Response:
 @permission_classes([AllowAny])
 def voice_runtime_conversation_started(request) -> Response:
     """Mark a reserved Mistral session as an active exam attempt."""
-    if not _has_valid_runtime_key(request):
+    if not has_internal_key(request):
         return _reject_invalid_runtime_key()
 
     serializer = MistralConversationStartedSerializer(data=request.data)
@@ -70,7 +65,7 @@ def voice_runtime_conversation_started(request) -> Response:
 @permission_classes([AllowAny])
 def voice_runtime_conversation_ended(request) -> Response:
     """Receive a completed Mistral voice conversation transcript."""
-    if not _has_valid_runtime_key(request):
+    if not has_internal_key(request):
         return _reject_invalid_runtime_key()
 
     try:
@@ -111,7 +106,7 @@ def voice_runtime_session_context(request, session_id: str) -> Response:
     Authenticated with the same X-Internal-Key as the other runtime
     callbacks.
     """
-    if not _has_valid_runtime_key(request):
+    if not has_internal_key(request):
         return _reject_invalid_runtime_key()
 
     try:
