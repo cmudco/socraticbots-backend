@@ -55,6 +55,6 @@ def elevenlabs_webhook(request) -> JsonResponse:
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in webhook: {e}")
         return JsonResponse({"error": "Invalid JSON"}, status=400)
-    except Exception as e:
-        logger.error(f"Webhook processing error: {e}")
-        return JsonResponse({"error": str(e)}, status=500)
+    except Exception:
+        logger.exception("Webhook processing error")
+        return JsonResponse({"error": "Webhook processing failed"}, status=500)

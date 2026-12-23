@@ -133,7 +133,7 @@ class DareAuthClient(BaseDareApiClient):
         headers = self._get_headers()
         
         try:
-            response = requests.post(url, json=user_data, headers=headers)
+            response = requests.post(url, json=user_data, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 201:
                 return response.json()
@@ -165,7 +165,7 @@ class DareAuthClient(BaseDareApiClient):
         headers = self._get_headers()
         
         try:
-            response = requests.post(url, json={'token': token}, headers=headers)
+            response = requests.post(url, json={'token': token}, headers=headers, timeout=self.REQUEST_TIMEOUT)
             return response.status_code == 200
         except requests.RequestException:
             return False
