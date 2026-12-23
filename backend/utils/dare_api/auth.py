@@ -290,13 +290,11 @@ class DareAuthClient(BaseDareApiClient):
             DareApiError: when DARE is unreachable, the key is not configured,
             or DARE answers with an unexpected status.
         """
-        internal_key = getattr(settings, 'DARE_INTERNAL_KEY', '')
-        if not internal_key:
+        if not settings.DARE_INTERNAL_KEY:
             raise DareApiError(message="DARE_INTERNAL_KEY is not configured")
 
         url = f"{self.base_url}/users/api/internal/voice-access-codes/"
         headers = self._get_headers()
-        headers['X-Internal-Key'] = internal_key
         payload = {'access_code': access_code, 'action': action}
         if action == 'ensure':
             payload['activate'] = activate
