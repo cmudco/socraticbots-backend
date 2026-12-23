@@ -126,7 +126,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     conversation = conversations[0]
                     conversation_id = conversation.get('conversationId')
 
-                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk} and session {session_id}")
+                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk}")
 
                     return Response({
                         'dareConversationId': conversation_id,
@@ -135,7 +135,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     })
                 else:
                     # No existing conversation, create new one
-                    logger.info(f"Creating new public conversation for bot {pk} and session {session_id}")
+                    logger.info(f"Creating new public conversation for bot {pk}")
 
                     try:
                         # Create conversation in DARE with bot_id and session_id

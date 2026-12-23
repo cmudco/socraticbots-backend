@@ -11,9 +11,12 @@ class ManagedAccessCodeSerializer(serializers.ModelSerializer):
     """Base for bots and bot groups: only those who manage one see its access code."""
     access_code = serializers.SerializerMethodField()
 
+    def _can_manage(self, obj):
+        return CanManageBot().has_object_permission(self.context['request'], None, obj)
+
     def get_access_code(self, obj):
         """Get the access code for this bot or bot group, if any"""
-        if not CanManageBot().has_object_permission(self.context['request'], None, obj):
+        if not self._can_manage(obj):
             return None
         access_code = obj.subscription_codes.first()
         if access_code is None:
@@ -264,11 +267,16 @@ class BotGroupDetailSerializer(BotGroupSerializer):
     Detailed serializer for BotGroup with bots
     """
     bots = serializers.SerializerMethodField()
-    collaborators = serializers.StringRelatedField(many=True, read_only=True)
+    collaborators = serializers.SerializerMethodField()
     
     class Meta(BotGroupSerializer.Meta):
         fields = BotGroupSerializer.Meta.fields + ['bots', 'collaborators']
     
+    def get_collaborators(self, obj):
+        """Collaborators' emails for those who manage the group, names for everyone else"""
+        field = 'email' if self._can_manage(obj) else 'name'
+        return [getattr(user, field) for user in obj.collaborators.all()]
+
     def get_bots(self, obj):
         """Get only bots the user has access to"""
         user = self.context['request'].user
