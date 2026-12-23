@@ -19,6 +19,7 @@ from utils.internal_auth import require_internal_key
 from .constants import MODEL_PREFERENCE_FIELDS
 from .model_check_service import BotModelCheckService
 from .model_dependency_service import BotModelDependencyService, ModelReference
+from .chat_settings import bot_chat_settings
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from .permissions import BotGroupPermission, BotPermission
 from .serializers import (
@@ -641,7 +642,8 @@ def update_bot_cap(request, bot_id):
 @require_internal_key
 def get_bot_billing_config(request, bot_id):
     """
-    Internal endpoint: return the slice DARE needs to decide whose wallet pays.
+    Internal endpoint: return the slice DARE needs to decide whose wallet pays,
+    which files the bot's chats may read, and which settings a visitor's chat runs with.
 
     Per-bot ``billing_source`` was removed — billing now follows a simple rule
     DARE applies on its side: charge the requester if authenticated; otherwise
@@ -649,27 +651,25 @@ def get_bot_billing_config(request, bot_id):
     """
     bot = (
         Bot.objects
-        .select_related('user')
+        .select_related('user', 'model_preference', 'prompts')
         .filter(pk=bot_id)
-        .only(
-            'id', 'budget', 'budget_used', 'is_publicly_deployed', 'is_active',
-            'user__external_user_id',
-        )
         .first()
     )
     if bot is None:
         return Response({'error': 'Bot not found'}, status=status.HTTP_404_NOT_FOUND)
 
-    preference = BotModelPreference.objects.filter(bot=bot).first()
+    chat_settings = bot_chat_settings(bot)
     return Response({
         'botId': bot.id,
         'ownerDareUserId': getattr(bot.user, 'external_user_id', None),
-        'chatModelDareId': preference.chat_model_dare_id if preference else None,
-        'trackingModelDareId': preference.tracking_model_dare_id if preference else None,
+        'dareFileIds': bot.dare_file_ids or [],
+        'chatModelDareId': chat_settings['model_id'],
+        'trackingModelDareId': chat_settings['progress_llm_id'],
         'budget': str(bot.budget) if bot.budget is not None else None,
         'budgetUsed': str(bot.budget_used or 0),
         'isPubliclyDeployed': bot.is_publicly_deployed,
         'isActive': bot.is_active,
+        'chatSettings': chat_settings,
         'billingRule': 'AUTO_REQUESTER_OR_OWNER',
     })
 

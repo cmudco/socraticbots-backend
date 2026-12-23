@@ -55,7 +55,7 @@ class ElevenLabsService:
         Returns:
             Created agent data including agent_id
         """
-        logger.info(f"Creating ElevenLabs agent with config: {config}")
+        logger.info("Creating ElevenLabs agent")
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 ELEVENLABS_AGENTS_CREATE_ENDPOINT,
@@ -64,7 +64,7 @@ class ElevenLabsService:
                 timeout=30.0
             )
             if response.status_code >= 400:
-                logger.error(f"ElevenLabs API error: {response.status_code} - {response.text}")
+                logger.error(f"ElevenLabs API error: {response.status_code}")
             response.raise_for_status()
             return response.json()
 

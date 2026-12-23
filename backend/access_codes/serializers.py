@@ -207,7 +207,6 @@ class RegistrationSerializer(serializers.Serializer):
         # NOTE: DARE uses djangorestframework-camelcase, so keys come back as camelCase
         try:
             dare_check = auth_client.check_access_code_exists(value)
-            logger.info(f"DARE access code check result: {dare_check}")
 
             if dare_check.get('exists') is True:
                 # Handle both camelCase (from DARE) and snake_case (fallback)
@@ -226,14 +225,14 @@ class RegistrationSerializer(serializers.Serializer):
                 # Check if code is actually available (not expired, not at limit)
                 if isinstance(available_slots, int) and available_slots > 0:
                     self._dare_access_code = value
-                    logger.info(f"DARE access code VALID: {value}, role: {default_role}, slots: {available_slots}")
+                    logger.info(f"DARE access code VALID, role: {default_role}, slots: {available_slots}")
                 else:
                     # DARE code exists but is not available
                     error_msg = dare_check.get('message', 'Access code is not available')
-                    logger.warning(f"DARE access code {value} exists but NOT available (slots={available_slots}): {error_msg}")
+                    logger.warning(f"DARE access code exists but NOT available (slots={available_slots}): {error_msg}")
                     raise serializers.ValidationError(error_msg)
             else:
-                logger.info(f"DARE access code {value} does not exist (exists={dare_check.get('exists')})")
+                logger.info(f"DARE access code does not exist (exists={dare_check.get('exists')})")
         except serializers.ValidationError:
             raise  # Re-raise validation errors
         except Exception as e:
@@ -251,11 +250,11 @@ class RegistrationSerializer(serializers.Serializer):
             # Only subscribe if there's capacity (soft check - don't fail if at limit)
             if subscription_code.has_room:
                 self._subscription_code = subscription_code
-                logger.info(f"Found matching SB subscription code: {value} - will auto-subscribe")
+                logger.info("Found matching SB subscription code - will auto-subscribe")
             else:
-                logger.info(f"SB subscription code {value} exists but at limit - skipping auto-subscribe")
+                logger.info("SB subscription code exists but at limit - skipping auto-subscribe")
         except SubscriptionCode.DoesNotExist:
-            logger.info(f"No matching SB subscription code for {value} - that's fine")
+            logger.info("No matching SB subscription code - that's fine")
 
         return value
 
