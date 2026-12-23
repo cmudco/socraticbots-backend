@@ -53,7 +53,7 @@ def start_stt_lab_session(request):
     except ValueError as exc:
         logger.error("STT Lab session could not be created: %s", exc)
         return Response(
-            {"error": str(exc)},
+            {"error": "The voice runtime is not configured"},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 

@@ -17,8 +17,16 @@ Usage::
 from functools import wraps
 
 from django.conf import settings
+from django.utils.crypto import constant_time_compare
 from rest_framework import status
 from rest_framework.response import Response
+
+
+def has_internal_key(request) -> bool:
+    """Whether the request carries our key; always False while none is configured."""
+    expected = settings.DARE_INTERNAL_KEY
+    provided = request.headers.get('X-Internal-Key', '')
+    return bool(expected) and constant_time_compare(provided, expected)
 
 
 def require_internal_key(view_func):
@@ -26,9 +34,7 @@ def require_internal_key(view_func):
 
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
-        provided = request.headers.get('X-Internal-Key', '')
-        expected = getattr(settings, 'DARE_INTERNAL_KEY', '')
-        if not expected or provided != expected:
+        if not has_internal_key(request):
             return Response(
                 {'error': 'unauthorized', 'message': 'Invalid or missing X-Internal-Key'},
                 status=status.HTTP_401_UNAUTHORIZED,

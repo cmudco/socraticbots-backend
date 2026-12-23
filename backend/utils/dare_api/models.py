@@ -45,7 +45,7 @@ class DareModelsClient(BaseDareApiClient):
         
         try:
             logger.info(f"Fetching LLM models from DARE: {url}")
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 models = response.json()
@@ -80,7 +80,7 @@ class DareModelsClient(BaseDareApiClient):
         headers = self._get_headers(user_token)
 
         try:
-            response = requests.get(url, headers=headers, params=params)
+            response = requests.get(url, headers=headers, params=params, timeout=self.REQUEST_TIMEOUT)
             if response.status_code == 200:
                 return response.json()
             error_message = self._parse_dare_error(response)
@@ -145,7 +145,7 @@ class DareModelsClient(BaseDareApiClient):
         
         try:
             logger.info(f"Fetching LLM model {model_id} from DARE: {url}")
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 model = response.json()

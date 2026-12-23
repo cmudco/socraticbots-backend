@@ -138,12 +138,12 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             provider = get_voice_provider(agent.voice_provider)
             provider.create_agent(agent)
 
-        except Exception as e:
+        except Exception:
             # Rollback local creation if provider provisioning fails
-            logger.error(f"Failed to create voice provider agent: {e}")
+            logger.exception("Failed to create voice provider agent")
             agent.delete()
             return Response(
-                {"error": f"Failed to create voice provider agent: {str(e)}"},
+                {"error": "Failed to create voice provider agent"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -179,11 +179,11 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                 provider.create_agent(agent)
             else:
                 provider.update_agent(agent)
-        except Exception as e:
-            logger.error(f"Voice provider sync failed: {e}")
+        except Exception:
+            logger.exception("Voice provider sync failed")
             return Response(
                 {
-                    "warning": f"Local update saved but voice provider sync failed: {str(e)}",
+                    "warning": "Local update saved but voice provider sync failed",
                     "data": VoiceAgentSerializer(agent, context={'request': request}).data
                 },
                 status=status.HTTP_207_MULTI_STATUS
@@ -205,10 +205,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
         try:
             provider = get_voice_provider(instance.voice_provider)
             provider.delete_agent(instance)
-        except Exception as e:
-            logger.error(f"Failed to delete from voice provider: {e}")
+        except Exception:
+            logger.exception("Failed to delete from voice provider")
             return Response(
-                {"error": f"Failed to delete from voice provider: {str(e)}"},
+                {"error": "Failed to delete from voice provider"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -255,11 +255,11 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
 
         try:
             get_voice_provider(cloned_agent.voice_provider).create_agent(cloned_agent)
-        except Exception as exc:
-            logger.error("Failed to provision cloned voice agent: %s", exc)
+        except Exception:
+            logger.exception("Failed to provision cloned voice agent")
             cloned_agent.delete()
             return Response(
-                {"error": f"Failed to provision cloned voice agent: {exc}"},
+                {"error": "Failed to provision cloned voice agent"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -277,10 +277,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             return Response(session.to_response_data())
         except VoiceSessionError as e:
             return Response({"error": e.message, "code": e.code}, status=e.status_code)
-        except Exception as e:
+        except Exception:
             logger.exception("Failed to start voice session")
             return Response(
-                {"error": f"Failed to start voice session: {str(e)}"},
+                {"error": "Failed to start voice session"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -449,10 +449,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             ]
 
             return Response(simplified_voices)
-        except Exception as e:
-            logger.error(f"Failed to fetch voices: {e}")
+        except Exception:
+            logger.exception("Failed to fetch voices")
             return Response(
-                {"error": f"Failed to fetch voices: {str(e)}"},
+                {"error": "Failed to fetch voices"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -491,10 +491,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                 agent['name'] = parse_elevenlabs_agent_name(agent.get('name', ''))
 
             return Response(agents)
-        except Exception as e:
-            logger.error(f"Failed to fetch ElevenLabs agents: {e}")
+        except Exception:
+            logger.exception("Failed to fetch ElevenLabs agents")
             return Response(
-                {"error": f"Failed to fetch ElevenLabs agents: {str(e)}"},
+                {"error": "Failed to fetch ElevenLabs agents"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -556,10 +556,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             logger.info(f"Synced agent {agent.id} from ElevenLabs: {agent.elevenlabs_agent_id}")
             return Response(VoiceAgentSerializer(agent, context={'request': request}).data)
 
-        except Exception as e:
-            logger.error(f"Failed to sync from ElevenLabs: {e}")
+        except Exception:
+            logger.exception("Failed to sync from ElevenLabs")
             return Response(
-                {"error": f"Failed to sync from ElevenLabs: {str(e)}"},
+                {"error": "Failed to sync from ElevenLabs"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -642,10 +642,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_201_CREATED
             )
 
-        except Exception as e:
-            logger.error(f"Failed to import agent: {e}")
+        except Exception:
+            logger.exception("Failed to import agent")
             return Response(
-                {"error": f"Failed to import agent: {str(e)}"},
+                {"error": "Failed to import agent"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -1050,10 +1050,10 @@ class VoiceConversationViewSet(mixins.DestroyModelMixin, viewsets.ReadOnlyModelV
         try:
             self._sync_transcript_from_elevenlabs(conversation, force=True)
             return Response(VoiceConversationSerializer(conversation).data)
-        except Exception as e:
-            logger.error(f"Manual transcript sync failed: {e}")
+        except Exception:
+            logger.exception("Manual transcript sync failed")
             return Response(
-                {"error": f"Failed to sync transcript: {str(e)}"},
+                {"error": "Failed to sync transcript"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -1189,10 +1189,10 @@ class VoiceConversationViewSet(mixins.DestroyModelMixin, viewsets.ReadOnlyModelV
 
             return response
 
-        except Exception as e:
-            logger.error(f"Error exporting transcript {pk} to PDF: {str(e)}")
+        except Exception:
+            logger.exception("Error exporting transcript %s to PDF", pk)
             return Response(
-                {"error": f"Failed to export transcript: {str(e)}"},
+                {"error": "Failed to export transcript"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -1276,9 +1276,9 @@ class VoiceConversationViewSet(mixins.DestroyModelMixin, viewsets.ReadOnlyModelV
 
             return response
 
-        except Exception as e:
-            logger.error(f"Error during bulk export: {str(e)}")
+        except Exception:
+            logger.exception("Error during bulk export")
             return Response(
-                {"error": f"Failed to export transcripts: {str(e)}"},
+                {"error": "Failed to export transcripts"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

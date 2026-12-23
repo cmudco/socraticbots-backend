@@ -33,7 +33,7 @@ of one core; PostgreSQL used 30 MiB. Most request time is spent waiting on DARE.
 Set these before the first deploy:
 
 - [ ] `DEBUG=False`
-- [ ] `DJANGO_SECRET_KEY` — a new random value, never the default
+- [ ] `DJANGO_SECRET_KEY` — a new random value; the backend doesn't start without one
 - [ ] `SSO_JWT_KEY` — identical to DARE's
 - [ ] `DARE_INTERNAL_KEY` — identical to DARE's and the voice runtime's; empty disables internal endpoints
 - [ ] `DARE_BACKEND_URL=https://dare-api.example.org`
