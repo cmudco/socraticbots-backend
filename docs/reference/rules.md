@@ -69,8 +69,8 @@ Every endpoint states who may call it, and every queryset is scoped.
   permission classes in `common/permissions.py` and `bots/permissions.py`. Do not compare role
   strings in views.
 - Endpoints that DARE calls use `@require_internal_key` from `utils/internal_auth.py`, which
-  rejects every request while `DARE_INTERNAL_KEY` is empty. Voice runtime callbacks check the same
-  key in `voice/api/runtime_views.py`.
+  rejects every request while `DARE_INTERNAL_KEY` is empty. Voice runtime callbacks check it with
+  `has_internal_key` from the same module.
 
 ## 6. Keep the API contract camelCase on the wire
 
