@@ -82,10 +82,10 @@ def voice_runtime_conversation_ended(request) -> Response:
             )
 
         return Response({"status": "ok"})
-    except Exception as exc:
+    except Exception:
         logger.exception("Voice runtime callback processing error")
         return Response(
-            {"error": str(exc)},
+            {"error": "Callback processing failed"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 

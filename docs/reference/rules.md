@@ -30,6 +30,8 @@ Every DARE request goes through a client class in `backend/utils/dare_api/`.
   matching client.
 - Never put a `requests` exception's text in a log or a `DareApiError`; it holds the full URL. Name
   its type instead (`type(error).__name__`).
+- Every call to DARE passes a `timeout`, `self.REQUEST_TIMEOUT` unless it needs its own.
+- Never answer a request with `str(exception)`. Log it, and send a message written for the reader.
 - Wrap client calls that should surface as form errors with `handle_dare_api_error`, which turns a
   `DareApiError` into a DRF `ValidationError`.
 

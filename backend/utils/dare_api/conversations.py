@@ -65,7 +65,7 @@ class DareConversationsClient(BaseDareApiClient):
                 url, conversation_id, bot_id,
             )
 
-            response = requests.post(url, headers=headers, json=data)
+            response = requests.post(url, headers=headers, json=data, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 201:
                 conversation_data = response.json()
@@ -110,7 +110,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/conversations/{conversation_id}/"
             headers = self._get_headers(self.token)
             
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 return response.json()
@@ -139,7 +139,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/conversations/{conversation_id}/messages/"
             headers = self._get_headers(self.token)
             
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 return response.json()
@@ -168,7 +168,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/conversations/{conversation_id}/"
             headers = self._get_headers(self.token)
             
-            response = requests.patch(url, headers=headers, json=updates)
+            response = requests.patch(url, headers=headers, json=updates, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 return response.json()
@@ -196,7 +196,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/conversations/{conversation_id}/"
             headers = self._get_headers(self.token)
             
-            response = requests.delete(url, headers=headers)
+            response = requests.delete(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 204:
                 return True
@@ -216,7 +216,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/messages/{message_id}/soft-delete/"
             headers = self._get_headers(self.token)
 
-            response = requests.post(url, headers=headers)
+            response = requests.post(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
 
             if response.status_code == 200:
                 return True
@@ -235,7 +235,7 @@ class DareConversationsClient(BaseDareApiClient):
         try:
             url = f"{self.base_url}/api/conversations/{conversation_id}/export-pdf/"
             headers = self._get_headers(self.token)
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 200:
                 http_response = HttpResponse(
@@ -271,7 +271,7 @@ class DareConversationsClient(BaseDareApiClient):
 
             logger.info(f"Querying DARE conversations with bot_id={bot_id}")
 
-            response = requests.get(url, headers=headers, params=params)
+            response = requests.get(url, headers=headers, params=params, timeout=self.REQUEST_TIMEOUT)
 
             if response.status_code == 200:
                 data = response.json()
@@ -311,7 +311,7 @@ class DareConversationsClient(BaseDareApiClient):
                 'bot_id': bot_id,
             }
 
-            response = requests.get(url, headers=headers, params=params)
+            response = requests.get(url, headers=headers, params=params, timeout=self.REQUEST_TIMEOUT)
 
             if response.status_code == 200:
                 data = response.json()
@@ -345,7 +345,9 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/internal/conversations/{conversation_id}/messages/"
             headers = self._get_headers()
 
-            response = requests.get(url, headers=headers, params={'bot_id': bot_id})
+            response = requests.get(
+                url, headers=headers, params={'bot_id': bot_id}, timeout=self.REQUEST_TIMEOUT
+            )
 
             if response.status_code == 200:
                 return response.json()
@@ -379,7 +381,7 @@ class DareConversationsClient(BaseDareApiClient):
                 'bot_id': bot_id,
             }
 
-            response = requests.get(url, headers=headers, params=params)
+            response = requests.get(url, headers=headers, params=params, timeout=self.REQUEST_TIMEOUT)
 
             if response.status_code == 200:
                 data = response.json()
@@ -409,7 +411,7 @@ class DareConversationsClient(BaseDareApiClient):
             url = f"{self.base_url}/api/llms/"
             headers = self._get_headers(self.token)
 
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=self.REQUEST_TIMEOUT)
 
             if response.status_code == 200:
                 data = response.json()
