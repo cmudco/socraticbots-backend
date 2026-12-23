@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 
 from bots.models import Bot
-from bots.serializers import BotDetailSerializer
+from bots.serializers import PublicBotSerializer
 from utils.dare_api.conversations import get_conversations_client
 from utils.dare_api.base import DareApiError
 
@@ -28,9 +28,8 @@ class PublicBotViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['get'], url_path='info')
     def get_info(self, request, pk=None):
         """
-        Get complete public bot information (no authentication required).
-        Returns full bot details including model preferences, prompts, files, etc.
-        Same data structure as authenticated bot endpoint.
+        Get public bot information (no authentication required).
+        Returns only what the public chat page shows or sends to DARE.
         """
         try:
             bot = get_object_or_404(Bot, id=pk)
@@ -40,8 +39,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     'error': 'This bot is not publicly available'
                 }, status=status.HTTP_403_FORBIDDEN)
 
-            # Use the same detailed serializer as authenticated endpoint
-            serializer = BotDetailSerializer(bot)
+            serializer = PublicBotSerializer(bot)
             return Response(serializer.data)
 
         except Bot.DoesNotExist:
@@ -130,7 +128,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     conversation = conversations[0]
                     conversation_id = conversation.get('conversationId')
 
-                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk} and session {session_id}")
+                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk}")
 
                     return Response({
                         'dareConversationId': conversation_id,
@@ -139,7 +137,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     })
                 else:
                     # No existing conversation, create new one
-                    logger.info(f"Creating new public conversation for bot {pk} and session {session_id}")
+                    logger.info(f"Creating new public conversation for bot {pk}")
 
                     try:
                         # Create conversation in DARE with bot_id and session_id

@@ -1,13 +1,14 @@
 import secrets
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
 from bots.models import Bot, BotGroup
-from utils.dare_api import DareApiError
+from utils.dare_api import DareApiError, auth_client
 from voice.access_codes import grant_voice_access
 from voice.constants import VoiceAgentStatus, VoiceProvider
 from voice.models import VoiceAgent, VoiceAgentAccess
@@ -250,3 +251,16 @@ class VoiceCodeRegistrationTests(APITestCase):
         self.assertEqual(len(second), 2)
         self.assertEqual(VoiceAgentAccess.objects.filter(user=user).count(), 2)
         self.assertEqual(VoiceAgentAccess.objects.get(agent=self.exam, user=user).max_attempts, 7)
+
+
+class AccessCodeLogTests(SimpleTestCase):
+    def test_a_code_is_checked_and_synced_without_reaching_the_logs(self):
+        dare = Mock(status_code=200, text='{"code": "PARKS-311"}')
+        dare.json.return_value = {'exists': True, 'code': 'PARKS-311'}
+        with (
+            patch('utils.dare_api.auth.requests.post', return_value=dare),
+            self.assertLogs('utils.dare_api.auth') as logs,
+        ):
+            self.assertTrue(auth_client.check_access_code_exists('PARKS-311')['exists'])
+            auth_client.sync_access_code_to_dare('dare-token', 'PARKS-311')
+        self.assertNotIn('PARKS-311', '\n'.join(logs.output))
