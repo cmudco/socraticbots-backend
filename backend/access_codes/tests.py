@@ -1,6 +1,7 @@
 import secrets
 from unittest.mock import Mock, patch
 
+import requests
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase
 from rest_framework import status
@@ -264,3 +265,17 @@ class AccessCodeLogTests(SimpleTestCase):
             self.assertTrue(auth_client.check_access_code_exists('PARKS-311')['exists'])
             auth_client.sync_access_code_to_dare('dare-token', 'PARKS-311')
         self.assertNotIn('PARKS-311', '\n'.join(logs.output))
+
+    def test_a_sync_that_dare_does_not_make_raises(self):
+        for answer in (
+            {'return_value': Mock(status_code=503)},
+            {'return_value': Mock(status_code=409)},
+            {'side_effect': requests.ConnectionError('http://dare/PARKS-311')},
+        ):
+            with (
+                self.subTest(answer=answer),
+                patch('utils.dare_api.auth.requests.post', **answer),
+                self.assertRaises(DareApiError) as raised,
+            ):
+                auth_client.sync_access_code_to_dare('dare-token', 'PARKS-311')
+            self.assertNotIn('PARKS-311', raised.exception.message)

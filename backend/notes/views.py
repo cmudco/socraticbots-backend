@@ -11,7 +11,7 @@ from .serializers import NoteSerializer
 
 
 class NoteViewSet(viewsets.ModelViewSet):
-    """The user's own notes; ``?bot_id=`` keeps those on one bot."""
+    """The user's own notes; ``?botId=`` or ``?bot_id=`` keeps those on one bot."""
 
     serializer_class = NoteSerializer
     authentication_classes = [JWTAuthentication]
@@ -20,7 +20,8 @@ class NoteViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         notes = Note.objects.filter(user=self.request.user)
-        bot_id = self.request.query_params.get('bot_id')
+        params = self.request.query_params
+        bot_id = params.get('botId') or params.get('bot_id')
         return notes.filter(bot_id=bot_id) if bot_id else notes
 
     def perform_create(self, serializer):

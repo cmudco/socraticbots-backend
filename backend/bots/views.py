@@ -3,7 +3,7 @@ import logging
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db import models
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
@@ -230,6 +230,7 @@ class BotViewSet(viewsets.ModelViewSet):
         context['bot_group_id'] = self.kwargs.get('bot_group_pk')
         return context
     
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         """Override create to handle inline fields"""
         serializer = self.get_serializer(data=request.data)

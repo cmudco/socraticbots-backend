@@ -51,12 +51,22 @@ class NotePrivacyTests(APITestCase):
         return [note['title'] for note in (body if isinstance(body, list) else body['results'])]
 
     def test_only_the_author_sees_a_note(self):
-        by_bot = f'?bot_id={self.bot.pk}'
-        for url in (NOTES_URL, NOTES_URL + by_bot):
+        for url in (NOTES_URL, f'{NOTES_URL}?botId={self.bot.pk}'):
             with self.subTest(url=url):
                 self.assertEqual(self._titles(self.author, url), ['Zion'])
                 for other in (self.classmate, self.teacher):
                     self.assertEqual(self._titles(other, url), [])
+
+    def test_the_panel_gets_the_notes_of_one_bot(self):
+        other_bot = Bot.objects.create(
+            user=self.teacher, bot_group=self.bot.bot_group, title='Guide', subject='Parks', topic='Maps'
+        )
+        Note.objects.create(bot=other_bot, user=self.author, title='Acadia', content='Sunrise')
+
+        for name in ('botId', 'bot_id'):
+            with self.subTest(name=name):
+                url = f'{NOTES_URL}?{name}={self.bot.pk}'
+                self.assertEqual(self._titles(self.author, url), ['Zion'])
 
     def test_only_the_author_changes_a_note(self):
         for other in (self.classmate, self.teacher):

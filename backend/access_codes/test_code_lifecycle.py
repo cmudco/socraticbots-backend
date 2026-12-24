@@ -7,6 +7,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
 from bots.models import Bot, BotGroup
+from utils.dare_api import DareApiError
 
 SYNC = 'access_codes.services.auth_client.sync_access_code_to_dare'
 REDEEM_URL = '/api/access-codes/redeem/'
@@ -49,6 +50,9 @@ class CodeLifecycleTests(APITestCase):
 
     def _redeem(self, user, code):
         return self._as(user).post(REDEEM_URL, {'access_code': code}, format='json').status_code
+
+    def _my_codes(self):
+        return self._as(self.student).get('/api/access-codes/my-list/').json()['redeemedCodes']
 
     def _opens(self, user):
         return self._as(user).get(self.bot_url).status_code == 200
@@ -98,6 +102,65 @@ class CodeLifecycleTests(APITestCase):
                 self.assertTrue(self._opens(student))
                 self.assertEqual(self._redeem(self.student, 'TRAILS'), 400)
 
+    def test_a_redemption_stays_with_the_code_it_was_made_with(self):
+        """A new code never reaches the students of the old one, deleted or replaced."""
+        for delete_first in (True, False):
+            with self.subTest(delete_first=delete_first):
+                self._save(self.bot_url, access_code='TRAILS', access_code_limit=1)
+                self._redeem(self.student, 'TRAILS')
+                if delete_first:
+                    self._save(self.bot_url, access_code='')
+                self._save(self.bot_url, access_code='SUMMIT', access_code_limit=1)
+
+                self.assertEqual([row['code'] for row in self._my_codes()], [None])
+                self.assertTrue(self._opens(self.student))
+                newcomer = make_user(f'newcomer{delete_first}', 'SB_USER')
+                self.assertEqual(self._redeem(newcomer, 'SUMMIT'), 201)
+                SubscriptionCode.objects.all().delete()
+
+    def test_a_replaced_code_stops_working_in_dare(self):
+        self._save(self.bot_url, access_code='TRAILS')
+        self._save(self.bot_url, access_code='SUMMIT')
+
+        synced = [(c.kwargs['access_code'], c.kwargs.get('action')) for c in self.sync.call_args_list]
+        self.assertEqual(synced, [('TRAILS', None), ('SUMMIT', None), ('TRAILS', 'delete')])
+
+    def test_nothing_changes_when_dare_refuses(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
+        refused = DareApiError('Please try again.', status_code=503)
+
+        for fields, answers in (
+            ({'access_code': ''}, [refused]),
+            ({'access_code_limit': 9}, [refused]),
+            ({'access_code': 'SUMMIT'}, [refused]),
+            ({'access_code': 'SUMMIT'}, [None, refused]),
+        ):
+            with self.subTest(fields=fields, answers=len(answers)):
+                self.sync.side_effect = answers
+                response = self._as(self.teacher).patch(self.bot_url, fields, format='json')
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {'accessCode': ['Please try again.']})
+                self.assertEqual(
+                    list(SubscriptionCode.objects.values_list('code', 'limit')), [('TRAILS', 5)]
+                )
+
+    def test_a_bot_is_not_created_when_dare_refuses_its_code(self):
+        self.sync.side_effect = DareApiError('Please try again.', status_code=503)
+        response = self._as(self.teacher).post(f'{self.group_url}bots/', {
+            'title': 'Guide', 'subject': 'Parks', 'topic': 'Maps', 'access_code': 'TRAILS',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Bot.objects.filter(title='Guide').exists())
+
+    def test_saving_a_bot_with_the_same_code_does_not_ask_dare(self):
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
+        self.sync.reset_mock()
+        self._save(self.bot_url, access_code='TRAILS', access_code_limit=5, title='Guide')
+
+        self.sync.assert_not_called()
+
     def test_a_deleted_code_can_be_used_again_anywhere(self):
         self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
         self._redeem(self.student, 'TRAILS')
@@ -115,14 +178,15 @@ class CodeLifecycleTests(APITestCase):
         self.assertEqual((code.code, code.limit), ('TRAILS', 9))
 
         self._save(self.bot_url, access_code='SUMMIT')
-        code.refresh_from_db()
+        code = SubscriptionCode.objects.get(code__isnull=False)
         self.assertEqual((code.code, code.limit), ('SUMMIT', 9))
-        self.assertEqual(self.sync.call_args.kwargs['max_capacity'], 9)
+        self.assertEqual(self.sync.call_args_list[-2].kwargs['max_capacity'], 9)
 
     def test_the_students_list_of_codes_survives_a_deletion(self):
         self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
         self._redeem(self.student, 'TRAILS')
         self._save(self.bot_url, access_code='')
 
-        listed = self._as(self.student).get('/api/access-codes/my-list/').json()['redeemedCodes']
-        self.assertEqual([(row['code'], row['targetType']) for row in listed], [(None, 'bot')])
+        self.assertEqual(
+            [(row['code'], row['targetType']) for row in self._my_codes()], [(None, 'bot')]
+        )
