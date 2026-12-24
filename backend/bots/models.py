@@ -89,9 +89,10 @@ class Bot(models.Model):
             "(in USD). Required when is_publicly_deployed=True."
         ),
     )
+    # One reply can cost a fraction of a cent, so spend adds up at DARE's precision.
     budget_used = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
+        max_digits=16,
+        decimal_places=8,
         default=0,
         help_text="Cumulative anonymous public deployment spend attributed to this bot (in USD).",
     )

@@ -36,11 +36,6 @@ def register_user(request):
                 'error': 'Registration failed',
                 'detail': _validation_message(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({
-                'error': 'Registration failed',
-                'detail': str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
     else:
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -67,15 +62,9 @@ def redeem_access_code(request):
     serializer = RedeemSubscriptionCodeSerializer(data=request.data, context={'request': request})
 
     if serializer.is_valid():
-        try:
-            result = serializer.save()
-            success_serializer = RedeemSuccessSerializer(result)
-            return Response(success_serializer.data, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            return Response({
-                'error': 'Failed to redeem access code',
-                'detail': str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
+        result = serializer.save()
+        success_serializer = RedeemSuccessSerializer(result)
+        return Response(success_serializer.data, status=status.HTTP_201_CREATED)
     else:
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -112,48 +101,41 @@ def list_user_access_codes(request):
     """
     user = request.user
 
-    try:
-        # Get all subscription code acceptances for this user
-        acceptances = (
-            SubscriptionCodeAcceptance.objects
-            .filter(user=user)
-            .select_related('subscription_code', 'subscription_code__bot', 'subscription_code__bot_group')
-        )
+    # Get all subscription code acceptances for this user
+    acceptances = (
+        SubscriptionCodeAcceptance.objects
+        .filter(user=user)
+        .select_related('subscription_code', 'subscription_code__bot', 'subscription_code__bot_group')
+    )
 
-        # Build the response data
-        redeemed_codes = []
-        for acceptance in acceptances:
-            access_code = acceptance.subscription_code
+    # Build the response data
+    redeemed_codes = []
+    for acceptance in acceptances:
+        access_code = acceptance.subscription_code
 
-            # Determine target information
-            if access_code.bot:
-                target_name = f"{access_code.bot.bot_group.title} - {access_code.bot.title}"
-                target_type = "bot"
-            elif access_code.bot_group:
-                target_name = access_code.bot_group.title
-                target_type = "bot_group"
-            else:
-                target_name = "Unknown"
-                target_type = "unknown"
+        # Determine target information
+        if access_code.bot:
+            target_name = f"{access_code.bot.bot_group.title} - {access_code.bot.title}"
+            target_type = "bot"
+        elif access_code.bot_group:
+            target_name = access_code.bot_group.title
+            target_type = "bot_group"
+        else:
+            target_name = "Unknown"
+            target_type = "unknown"
 
-            redeemed_codes.append({
-                'code': access_code.code,
-                'target_name': target_name,
-                'target_type': target_type,
-                'redeemed_at': acceptance.created_at.isoformat(),
-                'access_code_created_at': access_code.created_at.isoformat(),
-            })
+        redeemed_codes.append({
+            'code': access_code.code,
+            'target_name': target_name,
+            'target_type': target_type,
+            'redeemed_at': acceptance.created_at.isoformat(),
+            'access_code_created_at': access_code.created_at.isoformat(),
+        })
 
-        return Response({
-            'redeemed_codes': redeemed_codes,
-            'total_count': len(redeemed_codes)
-        }, status=status.HTTP_200_OK)
-
-    except Exception as e:
-        return Response({
-            'error': 'Failed to retrieve redeemed access codes',
-            'detail': str(e)
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response({
+        'redeemed_codes': redeemed_codes,
+        'total_count': len(redeemed_codes)
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -219,11 +201,6 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
         )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to generate bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
 
 
 @api_view(['GET'])
@@ -270,11 +247,6 @@ def get_bot_access_code(request, bot_group_id, bot_id):
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
         )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to retrieve bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
 
 
 @api_view(['DELETE'])
@@ -320,11 +292,6 @@ def delete_bot_access_code(request, bot_group_id, bot_id):
         return Response(
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to delete bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 @api_view(['GET'])
@@ -451,11 +418,6 @@ def get_bot_access_users(request, bot_group_id, bot_id):
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
         )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to retrieve bot access users', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
 
 
 @api_view(['DELETE'])
@@ -541,9 +503,4 @@ def remove_user_bot_access(request, bot_group_id, bot_id, user_id):
         return Response(
             {'error': 'User not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to remove user access', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

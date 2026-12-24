@@ -30,6 +30,8 @@ Every DARE request goes through a client class in `backend/utils/dare_api/`.
   matching client.
 - Never put a `requests` exception's text in a log or a `DareApiError`; it holds the full URL. Name
   its type instead (`type(error).__name__`).
+- Every call to DARE passes a `timeout`, `self.REQUEST_TIMEOUT` unless it needs its own.
+- Never answer a request with `str(exception)`. Log it, and send a message written for the reader.
 - Wrap client calls that should surface as form errors with `handle_dare_api_error`, which turns a
   `DareApiError` into a DRF `ValidationError`.
 
@@ -69,8 +71,8 @@ Every endpoint states who may call it, and every queryset is scoped.
   permission classes in `common/permissions.py` and `bots/permissions.py`. Do not compare role
   strings in views.
 - Endpoints that DARE calls use `@require_internal_key` from `utils/internal_auth.py`, which
-  rejects every request while `DARE_INTERNAL_KEY` is empty. Voice runtime callbacks check the same
-  key in `voice/api/runtime_views.py`.
+  rejects every request while `DARE_INTERNAL_KEY` is empty. Voice runtime callbacks check it with
+  `has_internal_key` from the same module.
 
 ## 6. Keep the API contract camelCase on the wire
 

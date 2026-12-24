@@ -24,7 +24,10 @@ class BaseDareApiClient:
     """
     Base client for DARE API communication with shared functionality
     """
-    
+
+    # Seconds to wait for DARE before giving the worker back.
+    REQUEST_TIMEOUT = 30
+
     def __init__(self):
         self.base_url = getattr(settings, 'DARE_BACKEND_URL')
         self.socratic_backend_url = getattr(settings, 'SOCRATIC_BOTS_BACKEND_URL')

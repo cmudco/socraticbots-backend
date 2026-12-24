@@ -1,6 +1,7 @@
 # bots/serializers.py
 from rest_framework import serializers
 from django.db import models
+from .chat_settings import is_progress_tracked
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from access_codes.models import SubscriptionCodeAcceptance
 from common.permissions import CanManageBot
@@ -199,7 +200,7 @@ class BotSerializer(ManagedAccessCodeSerializer):
 
         if 'budget' in attrs and attrs['budget'] is not None and attrs['budget'] < budget_used:
             raise serializers.ValidationError({
-                'budget': f'Cannot lower budget below current usage (${budget_used} already spent).'
+                'budget': f'Cannot lower budget below current usage (${budget_used:.2f} already spent).'
             })
 
         return attrs
@@ -243,18 +244,22 @@ class BotDetailSerializer(BotSerializer):
         fields = BotSerializer.Meta.fields + ['bot_group']
 
 
-class PublicBotSerializer(BotSerializer):
-    """What the public chat page shows or sends to DARE for a signed-out visitor."""
+class PublicBotSerializer(serializers.ModelSerializer):
+    """What the public chat page shows a signed-out visitor."""
+    theme = BotThemeSerializer(read_only=True)
+    quick_prompts = BotQuickPromptSerializer(many=True, read_only=True)
+    greeting = serializers.CharField(source='prompts.greeting', default='')
+    is_progress_tracked = serializers.SerializerMethodField()
 
     class Meta:
         model = Bot
         fields = [
-            'id', 'title', 'subject', 'topic', 'theme', 'prompts', 'quick_prompts',
-            'model_preference', 'created_by_dare_id', 'dare_file_ids', 'is_advanced',
-            'web_search_enabled', 'rag_mode', 'max_context_snippets',
-            'document_similarity_threshold', 'chat_history_limit', 'tracking_history_limit',
-            'budget', 'budget_used',
+            'id', 'title', 'subject', 'topic', 'theme', 'greeting', 'quick_prompts',
+            'is_progress_tracked',
         ]
+
+    def get_is_progress_tracked(self, obj: Bot) -> bool:
+        return is_progress_tracked(obj)
 
 
 class BotGroupDetailSerializer(BotGroupSerializer):
