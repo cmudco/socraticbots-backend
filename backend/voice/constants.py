@@ -37,6 +37,18 @@ class VoiceTurnMode(models.TextChoices):
     PUSH_TO_TALK = 'push_to_talk', 'Push to talk'
 
 
+class VoiceRuntime(models.TextChoices):
+    """How the voice runtime runs the conversation."""
+    PIPELINE = 'pipeline', 'Speech-to-text, brain and voice'
+    GEMINI_LIVE = 'gemini_live', 'Gemini Live'
+
+
+class VoiceSttProvider(models.TextChoices):
+    """Speech-to-text engine the voice runtime transcribes the student with."""
+    MISTRAL = 'mistral', 'Voxtral (Mistral)'
+    GEMINI = 'gemini', 'Gemini'
+
+
 class VoiceEagerness(models.TextChoices):
     """How quickly the voice agent jumps in after the student pauses.
 
