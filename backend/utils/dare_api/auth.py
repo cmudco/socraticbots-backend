@@ -325,7 +325,7 @@ class DareAuthClient(BaseDareApiClient):
         max_capacity: int = 9999,
         default_role: str = "SB_USER",
         action: str = "sync",
-    ) -> Dict[str, Any]:
+    ) -> None:
         """
         Sync a subscription code from Socratic Bots to DARE as an AccessCodeGroup.
 
@@ -336,44 +336,42 @@ class DareAuthClient(BaseDareApiClient):
             default_role: Role assigned to users who register with this code
             action: "sync" to create/update, "delete" to deactivate
 
-        Returns:
-            Response dict with success status and details
+        Raises:
+            DareApiError: If DARE did not make the change
         """
+        # Map 0 (unlimited) to a large number for DARE
+        if max_capacity <= 0:
+            max_capacity = 9999
+
+        logger.info(f"Syncing access code to DARE: action={action}")
         try:
-            url = f"{self.base_url}/users/api/internal/sync-access-code/"
-            headers = self._get_headers(user_token)
+            response = requests.post(
+                f"{self.base_url}/users/api/internal/sync-access-code/",
+                json={
+                    'access_code': access_code,
+                    'max_capacity': max_capacity,
+                    'default_role': default_role,
+                    'action': action,
+                },
+                headers=self._get_headers(user_token),
+                timeout=10,
+            )
+        except requests.RequestException as error:
+            logger.error(f"Error connecting to DARE for access code sync: {type(error).__name__}")
+            raise DareApiError(
+                "DARE could not be reached, so the code was not changed. Please try again.",
+                status_code=503,
+            ) from error
 
-            # Map 0 (unlimited) to a large number for DARE
-            if max_capacity <= 0:
-                max_capacity = 9999
-
-            payload = {
-                'access_code': access_code,
-                'max_capacity': max_capacity,
-                'default_role': default_role,
-                'action': action,
-            }
-
-            logger.info(f"Syncing access code to DARE: action={action}")
-            response = requests.post(url, json=payload, headers=headers, timeout=10)
-
-            if response.status_code == 200:
-                data = response.json()
-                logger.info("DARE access code sync successful")
-                return data
-            else:
-                logger.error(f"DARE access code sync failed: status={response.status_code}")
-                return {
-                    'success': False,
-                    'message': f"DARE sync failed with status {response.status_code}"
-                }
-
-        except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE for access code sync: {type(e).__name__}")
-            return {
-                'success': False,
-                'message': f"Unable to connect to DARE backend: {type(e).__name__}"
-            }
+        if response.status_code == 409:
+            raise DareApiError("This code is already in use. Choose another one.", status_code=409)
+        if response.status_code != 200:
+            logger.error(f"DARE access code sync failed: status={response.status_code}")
+            raise DareApiError(
+                "DARE did not accept the change, so the code was not changed. Please try again.",
+                status_code=502,
+            )
+        logger.info("DARE access code sync successful")
 
     def _session_from(self, response: requests.Response) -> Dict[str, Any]:
         """DARE's 200 with a checked ``access``, and ``refresh`` when it sent one."""

@@ -19,13 +19,19 @@ class SubscriptionCode(Timestamp):
     Subscription codes for students to access specific bots or bot groups.
     Role assignment is handled by DARE - this model only controls content access.
     """
-    code = models.CharField(max_length=255, unique=True)
+    code = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="Empty once deleted: nobody new can redeem it, and those who did keep their access."
+    )
     bot_group = models.ForeignKey(BotGroup, null=True, blank=True, on_delete=models.CASCADE, related_name='subscription_codes')
     bot = models.ForeignKey(Bot, null=True, blank=True, on_delete=models.CASCADE, related_name='subscription_codes')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_subscription_codes')
     limit = models.IntegerField(
         default=0,
-        help_text="Maximum number of times this code can be redeemed."
+        help_text="Maximum number of times this code can be redeemed. 0 means no limit."
     )
 
     def clean(self):
@@ -42,6 +48,10 @@ class SubscriptionCode(Timestamp):
         # Run clean validation before saving
         self.clean()
         super().save(*args, **kwargs)
+
+    @property
+    def has_room(self) -> bool:
+        return self.limit == 0 or self.acceptances.count() < self.limit
 
     def __str__(self):
         if self.bot_group:

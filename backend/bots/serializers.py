@@ -18,7 +18,7 @@ class ManagedAccessCodeSerializer(serializers.ModelSerializer):
         """Get the access code for this bot or bot group, if any"""
         if not self._can_manage(obj):
             return None
-        access_code = obj.subscription_codes.first()
+        access_code = obj.subscription_codes.filter(code__isnull=False).first()
         if access_code is None:
             return None
         return {
