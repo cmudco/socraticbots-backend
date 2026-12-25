@@ -28,7 +28,6 @@ urlpatterns = [
     path('api/health/', health_check, name='health-check'),
     path('api/ready/', readiness_check, name='readiness-check'),
     path('api/users/', include('users.urls')),
-    path('api-auth/', include('rest_framework.urls')),
     path('api/files/', include('files.urls')),
     path('api/access-codes/', include('access_codes.urls')),
     path('api/conversations/', include('conversations.urls')),  # DARE conversation proxy
