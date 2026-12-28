@@ -1,5 +1,6 @@
 #backend/users/models.py
 import uuid
+from typing import Optional
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
@@ -9,6 +10,16 @@ CREATOR_ROLES = frozenset({'CREATOR', 'RESEARCHER', 'SUPERVISOR', 'SUPERADMIN'})
 STUDENT_ROLES = frozenset({'USER', 'SB_USER'})
 
 class CustomUserManager(BaseUserManager):
+    def find_by_email(self, email: str) -> Optional['CustomUser']:
+        """The person's account, whatever letter case the email was typed or saved in.
+        If several differ only by case, a DARE-linked one comes first, as the others
+        cannot sign in; then the exact match, then the oldest."""
+        return min(
+            self.filter(email__iexact=email),
+            key=lambda user: (user.external_user_id is None, user.email != email, user.pk),
+            default=None,
+        )
+
     def create_user(self, email, name, password=None, **extra_fields):
         if not email:
             raise ValueError('The Email field must be set')

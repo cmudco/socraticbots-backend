@@ -370,7 +370,7 @@ class RegistrationSerializer(serializers.Serializer):
         # DARE lower-cases the email; the login sync looks the local user up by
         # that form, so create it the same way to avoid a second local account.
         email = validated_data['email'].lower()
-        local_user = CustomUser.objects.filter(email__iexact=email).first()
+        local_user = CustomUser.objects.find_by_email(email)
         if local_user is None:
             local_user = CustomUser.objects.create_user(
                 email=email,

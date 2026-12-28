@@ -167,6 +167,49 @@ class VoiceAgentApiTests(APITestCase):
         self.assertIn('more than one instructor', response.data['error'])
         self.assertFalse(self.student.voice_agent_accesses.exists())
 
+    def test_a_member_and_a_retake_are_found_by_email_in_any_letter_case(self):
+        VoiceAgentAccess.objects.create(agent=self.agent, user=self.student)
+        self.client.force_authenticate(self.owner)
+        url = f'/api/voice/agents/{self.agent.id}'
+
+        member = self.client.post(
+            f'{url}/add-member/',
+            {'email': 'Creator@Example.com', 'role': 'reviewer', 'scope': 'agent'},
+            format='json',
+        )
+        retake = self.client.post(
+            f'{url}/grant-retake/',
+            {'email': 'Student@Example.com', 'max_attempts': 4},
+            format='json',
+        )
+        unknown = self.client.post(
+            f'{url}/add-member/',
+            {'email': 'nobody@example.com', 'role': 'reviewer', 'scope': 'agent'},
+            format='json',
+        )
+
+        self.assertEqual(member.status_code, status.HTTP_201_CREATED, member.data)
+        self.assertTrue(self.agent.memberships.filter(user=self.creator).exists())
+        self.assertEqual(retake.status_code, status.HTTP_200_OK, retake.data)
+        self.assertEqual(self.student.voice_agent_accesses.get().max_attempts, 4)
+        self.assertEqual(unknown.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_a_retake_goes_to_the_email_as_typed_when_two_differ_only_by_case(self):
+        User = get_user_model()
+        User.objects.create_user(email='Ann@example.com', name='Ann')
+        student = User.objects.create_user(email='ann@example.com', name='Ann')
+        VoiceAgentAccess.objects.create(agent=self.agent, user=student)
+        self.client.force_authenticate(self.owner)
+
+        response = self.client.post(
+            f'/api/voice/agents/{self.agent.id}/grant-retake/',
+            {'email': 'ann@example.com', 'max_attempts': 3},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(student.voice_agent_accesses.get().max_attempts, 3)
+
     def test_supervisor_cannot_redeem_access_code(self):
         self.client.force_authenticate(self.supervisor)
 

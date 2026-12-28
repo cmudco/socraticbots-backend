@@ -761,9 +761,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             )
 
         User = get_user_model()
-        try:
-            target_user = User.objects.get(email=email)
-        except User.DoesNotExist:
+        target_user = User.objects.find_by_email(email)
+        if target_user is None:
             return Response(
                 {"error": f"User with email '{email}' not found"},
                 status=status.HTTP_404_NOT_FOUND
@@ -916,9 +915,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             )
 
         User = get_user_model()
-        try:
-            student = User.objects.get(email=email)
-        except User.DoesNotExist:
+        student = User.objects.find_by_email(email)
+        if student is None:
             return Response(
                 {"error": f"User with email '{email}' not found"},
                 status=status.HTTP_404_NOT_FOUND
