@@ -41,6 +41,78 @@ class BotEditingTestCase(APITestCase):
         return f'{self.bots_url}{bot.pk}/'
 
 
+class BotTitleTests(BotEditingTestCase):
+    def _create(self, title, group=None, **fields):
+        url = f'/api/bot-groups/{(group or self.group).pk}/bots/'
+        data = {'title': title, 'subject': 'Rivers', 'topic': 'Rafting', **fields}
+        return self.client.post(url, data, format='json')
+
+    def test_a_new_bot_needs_a_title_of_its_own(self):
+        response = self._create('Ranger', access_code='TRAILS')
+
+        self.assertEqual((response.status_code, response.json()), (400, TITLE_TAKEN))
+        self.assertEqual(Bot.objects.get().subject, 'Parks')
+        self.sync.assert_not_called()
+        self.assertEqual(self._create('Guide').status_code, 201)
+
+    def test_a_rename_needs_a_title_of_its_own(self):
+        guide = self._bot('Guide')
+        response = self.client.patch(
+            self._url(guide), {'title': 'Ranger', 'greeting': 'Hi', 'access_code': 'TRAILS'},
+            format='json',
+        )
+
+        self.assertEqual((response.status_code, response.json()), (400, TITLE_TAKEN))
+        self.assertFalse(BotPrompt.objects.exists())
+        self.sync.assert_not_called()
+        for title in ('Guide', 'Scout'):
+            with self.subTest(title=title):
+                response = self.client.patch(self._url(guide), {'title': title}, format='json')
+                self.assertEqual((response.status_code, response.json()['title']), (200, title))
+
+    def test_other_groups_and_other_creators_may_use_the_title(self):
+        other_group = BotGroup.objects.create(owner=self.owner, title='City parks')
+        self.assertEqual(self._create('Ranger', group=other_group).status_code, 201)
+
+        self._bot('Guide', user=self._creator('colleague'))
+        self.assertEqual(self._create('Guide').status_code, 201)
+
+
+class RefusedSaveTests(BotEditingTestCase):
+    def test_a_code_dare_refuses_leaves_the_bot_and_the_group_as_they_were(self):
+        self.sync.side_effect = DareApiError('Please try again.', status_code=503)
+        response = self.client.patch(self._url(self.bot), {
+            'title': 'Guide', 'access_code': 'TRAILS', 'greeting': 'Hi',
+            'chat_model_dare_id': None, 'theme': {'primary_color': '#112233'},
+            'quick_prompts_data': [{'title': 'Hint', 'prompt': 'Give me a hint'}],
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.bot.refresh_from_db()
+        self.assertEqual(self.bot.title, 'Ranger')
+        for model in (BotPrompt, BotModelPreference, BotTheme, BotQuickPrompt, SubscriptionCode):
+            self.assertFalse(model.objects.exists(), model.__name__)
+
+        response = self.client.patch(
+            f'/api/bot-groups/{self.group.pk}/', {'title': 'Trails', 'access_code': 'TRAILS'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.title, 'National parks')
+
+    def test_dare_hears_of_a_code_only_once_the_rest_is_saved(self):
+        self.client.raise_request_exception = False
+        unsaveable = {'access_code': 'TRAILS', 'theme': {'primary_color': None}}
+        new_bot = {'title': 'Guide', 'subject': 'Parks', 'topic': 'Maps'}
+
+        self.client.patch(self._url(self.bot), {**unsaveable, 'title': 'Scout'}, format='json')
+        self.client.post(self.bots_url, {**unsaveable, **new_bot}, format='json')
+
+        self.sync.assert_not_called()
+        self.assertEqual(list(Bot.objects.values_list('title', flat=True)), ['Ranger'])
+
+
 class CloneTests(BotEditingTestCase):
     def _clone(self, bot):
         response = self.client.post(f'{self._url(bot)}clone/')

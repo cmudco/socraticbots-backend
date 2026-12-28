@@ -98,6 +98,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code"""
         instance = self.get_object()
@@ -107,13 +108,13 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
 
-        # Handle access code update if provided
+        self.perform_update(serializer)
+
+        # Access code last: what DARE is told cannot be rolled back
         update_access_code(
             {'bot_group': instance}, request.data, user=request.user, user_token=self._get_user_token()
         )
 
-        # Perform update and return refreshed data
-        self.perform_update(serializer)
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
 
@@ -246,30 +247,12 @@ class BotViewSet(viewsets.ModelViewSet):
         else:
             bot_group = None
         
-        title = serializer.validated_data.get('title')
-        if bot_group and title:
-            existing_bot = Bot.objects.filter(
-                bot_group=bot_group,
-                title=title,
-                user=request.user
-            ).first()
-            
-            if existing_bot:
-                serializer = self.get_serializer(existing_bot)
-                headers = self.get_success_headers(serializer.data)
-                return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
-        
         BotModelCheckService.check(request.user.external_user_id, request.data)
 
         # Create the bot first
         bot = serializer.save(user=request.user, bot_group=bot_group)
         
         # Handle inline fields using existing helper methods
-        # Access code handling
-        update_access_code(
-            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
-        )
-        
         # Model preferences
         self._update_model_preferences_if_provided(bot, request.data)
         
@@ -282,6 +265,11 @@ class BotViewSet(viewsets.ModelViewSet):
         # Quick prompts
         self._update_quick_prompts_if_provided(bot, request.data)
 
+        # Access code last: what DARE is told cannot be rolled back
+        update_access_code(
+            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         # Refresh and return updated data
         bot.refresh_from_db()
         serializer = self.get_serializer(bot)
@@ -292,6 +280,7 @@ class BotViewSet(viewsets.ModelViewSet):
         # This method is now handled by the create override above
         pass
     
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code, model preferences, and prompts"""
         instance = self.get_object()
@@ -306,16 +295,17 @@ class BotViewSet(viewsets.ModelViewSet):
         )
 
         # Update nested resources if provided
-        update_access_code(
-            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
-        )
         self._update_model_preferences_if_provided(instance, request.data)
         self._update_prompts_if_provided(instance, request.data)
         self._update_theme_if_provided(instance, request.data)
         self._update_quick_prompts_if_provided(instance, request.data)
-
-        # Perform update and return refreshed data
         self.perform_update(serializer)
+
+        # Access code last: what DARE is told cannot be rolled back
+        update_access_code(
+            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         self._clear_prefetch_cache(instance)
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)

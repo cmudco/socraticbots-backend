@@ -126,7 +126,26 @@ class BotQuickPromptSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class BotSerializer(ManagedAccessCodeSerializer):
+class UniqueBotTitleMixin:
+    """For every serializer that saves a bot: a creator's titles are unique within a group."""
+
+    def validate_title(self, title: str) -> str:
+        if self.instance:
+            bots = Bot.objects.filter(
+                bot_group=self.instance.bot_group_id, user=self.instance.user_id
+            ).exclude(pk=self.instance.pk)
+        else:
+            bots = Bot.objects.filter(
+                bot_group=self.context['bot_group_id'], user=self.context['request'].user
+            )
+        if bots.filter(title=title).exists():
+            raise serializers.ValidationError(
+                'A chatbot in this group already has this title. Choose another one.'
+            )
+        return title
+
+
+class BotSerializer(UniqueBotTitleMixin, ManagedAccessCodeSerializer):
     """
     Serializer for Bot (formerly Chapter)
     """
@@ -294,7 +313,7 @@ class BotGroupDetailSerializer(BotGroupSerializer):
 
 
 # Simplified serializers for quick operations
-class BotCreateSerializer(serializers.ModelSerializer):
+class BotCreateSerializer(UniqueBotTitleMixin, serializers.ModelSerializer):
     """
     Simplified serializer for bot creation
     """
