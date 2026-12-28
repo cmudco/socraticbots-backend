@@ -30,7 +30,11 @@ def has_internal_key(request) -> bool:
 
 
 def require_internal_key(view_func):
-    """Reject requests missing or mismatching the X-Internal-Key header."""
+    """Reject requests missing or mismatching the X-Internal-Key header.
+
+    Place it below ``@api_view``: the callers are our own services, so it also
+    lifts the per-address visitor limit.
+    """
 
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
@@ -41,4 +45,5 @@ def require_internal_key(view_func):
             )
         return view_func(request, *args, **kwargs)
 
+    _wrapped.throttle_classes = []
     return _wrapped

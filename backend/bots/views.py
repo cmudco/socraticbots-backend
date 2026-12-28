@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status, permissions
-from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -542,7 +542,6 @@ def get_dare_llms(request, model_id=None):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bots_using_model(request, model_id):
     """Return every Socratic bot that stores the given DARE model ID."""
@@ -551,7 +550,6 @@ def get_bots_using_model(request, model_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def nullify_model_references(request, model_id):
     """Clear the model from affected bots and deactivate them atomically."""
@@ -566,7 +564,6 @@ def nullify_model_references(request, model_id):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bots_using_litellm_key(request, key_id):
     """Return every Socratic bot whose model routes through the LiteLLM key."""
@@ -582,7 +579,6 @@ def get_bots_using_litellm_key(request, key_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def nullify_litellm_key_references(request, key_id):
     """Clear a deleted LiteLLM key's models from bots and deactivate them."""
@@ -597,7 +593,6 @@ def nullify_litellm_key_references(request, key_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def update_bot_cap(request, bot_id):
     raw = request.data.get('budget')
@@ -639,7 +634,6 @@ def update_bot_cap(request, bot_id):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bot_billing_config(request, bot_id):
     """
@@ -677,7 +671,6 @@ def get_bot_billing_config(request, bot_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def update_bot_budget(request):
     bot_id = request.data.get('bot_id')
