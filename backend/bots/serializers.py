@@ -213,7 +213,9 @@ class BotSerializer(UniqueBotTitleMixin, ManagedAccessCodeSerializer):
                 )
             })
 
-        if 'budget' in attrs and attrs['budget'] is not None and attrs['budget'] < budget_used:
+        # The last reply can take the spend just past the budget; other edits must still save.
+        is_new_budget = budget != getattr(instance, 'budget', None)
+        if is_new_budget and budget is not None and budget < budget_used:
             raise serializers.ValidationError({
                 'budget': f'Cannot lower budget below current usage (${budget_used:.2f} already spent).'
             })

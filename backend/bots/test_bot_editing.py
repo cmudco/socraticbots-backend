@@ -113,6 +113,19 @@ class RefusedSaveTests(BotEditingTestCase):
         self.assertEqual(list(Bot.objects.values_list('title', flat=True)), ['Ranger'])
 
 
+class OverspentBotTests(BotEditingTestCase):
+    def test_a_bot_past_its_budget_can_be_edited_but_not_given_less(self):
+        bot = self._bot('Guide', is_publicly_deployed=True, budget=5, budget_used='5.01')
+        for fields, status in (
+            ({'title': 'Scout', 'budget': '5.00'}, 200),
+            ({'is_publicly_deployed': False, 'budget': '5.00'}, 200),
+            ({'budget': '4.00'}, 400),
+        ):
+            with self.subTest(fields=fields):
+                response = self.client.patch(self._url(bot), fields, format='json')
+                self.assertEqual(response.status_code, status)
+
+
 class CloneTests(BotEditingTestCase):
     def _clone(self, bot):
         response = self.client.post(f'{self._url(bot)}clone/')
