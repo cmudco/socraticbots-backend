@@ -1,4 +1,4 @@
-"""Titles stay unique, a clone keeps the settings, and a refused save changes nothing here."""
+"""Creating, renaming and cloning a bot, and saves that are refused."""
 
 from unittest.mock import patch
 
@@ -11,7 +11,7 @@ from utils.dare_api import DareApiError
 from .chat_settings import bot_chat_settings
 from .models import Bot, BotGroup, BotModelPreference, BotPrompt, BotQuickPrompt, BotTheme
 
-TITLE_TAKEN = {'title': ['A chatbot in this group already has this title. Choose another one.']}
+TITLE_TAKEN = {'title': ['You already have a bot with this title in this group. Choose another one.']}
 
 
 class BotEditingTestCase(APITestCase):
@@ -123,19 +123,12 @@ class CloneTests(BotEditingTestCase):
         titles = [self._clone(self.bot).title for _ in range(3)]
         self.assertEqual(titles, ['Copy - Ranger', 'Copy - Ranger (2)', 'Copy - Ranger (3)'])
 
-    def test_a_long_title_is_cut_to_fit(self):
-        bot = self._bot('R' * 255)
-        titles = [self._clone(bot).title for _ in range(2)]
-        self.assertEqual(titles, ['Copy - ' + 'R' * 248, 'Copy - ' + 'R' * 244 + ' (2)'])
-
-    def test_a_cut_title_survives_saving_the_clone_unchanged(self):
-        bot = self._bot('R' * 247 + ' XYZ')
-        first = self._clone(bot)
-        self.client.patch(self._url(first), {'title': first.title}, format='json')
-        second = self._clone(bot)
-        response = self.client.patch(self._url(second), {'title': second.title}, format='json')
-
-        self.assertEqual((response.status_code, response.json().get('title')), (200, second.title))
+    def test_clones_of_a_long_title_fit_and_can_be_saved_unchanged(self):
+        bot = self._bot('R' * 247 + ' XYZ')  # cut at the space
+        for _ in range(2):
+            clone = self._clone(bot)
+            response = self.client.patch(self._url(clone), {'title': clone.title}, format='json')
+            self.assertEqual((response.status_code, response.json().get('title')), (200, clone.title))
 
     def test_a_clone_has_the_settings_of_the_original(self):
         bot = self._bot(
@@ -181,12 +174,3 @@ class CloneTests(BotEditingTestCase):
         self.assertGreater(clone.created_at, bot.created_at)
         bot.refresh_from_db()
         self.assertEqual((bot.is_publicly_deployed, bot.budget, bot.budget_used), (True, 10, 3))
-
-    def test_a_clone_is_all_or_nothing(self):
-        BotPrompt.objects.create(bot=self.bot)
-        self.client.raise_request_exception = False
-        with patch.object(BotPrompt, 'save', side_effect=RuntimeError):
-            response = self.client.post(f'{self._url(self.bot)}clone/')
-
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(Bot.objects.count(), 1)

@@ -110,7 +110,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
 
         self.perform_update(serializer)
 
-        # Access code last: what DARE is told cannot be rolled back
+        # Last, because a DARE call can't be rolled back
         update_access_code(
             {'bot_group': instance}, request.data, user=request.user, user_token=self._get_user_token()
         )
@@ -265,7 +265,7 @@ class BotViewSet(viewsets.ModelViewSet):
         # Quick prompts
         self._update_quick_prompts_if_provided(bot, request.data)
 
-        # Access code last: what DARE is told cannot be rolled back
+        # Last, because a DARE call can't be rolled back
         update_access_code(
             {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
         )
@@ -301,7 +301,7 @@ class BotViewSet(viewsets.ModelViewSet):
         self._update_quick_prompts_if_provided(instance, request.data)
         self.perform_update(serializer)
 
-        # Access code last: what DARE is told cannot be rolled back
+        # Last, because a DARE call can't be rolled back
         update_access_code(
             {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
         )

@@ -126,8 +126,7 @@ class CodeLifecycleTests(APITestCase):
         synced = [(c.kwargs['access_code'], c.kwargs.get('action')) for c in self.sync.call_args_list]
         self.assertEqual(synced, [('TRAILS', None), ('SUMMIT', None), ('TRAILS', 'delete')])
 
-    def test_our_codes_stay_as_they_were_when_dare_refuses(self):
-        """In the last case DARE has taken the new code, and holds both until that code is saved again."""
+    def test_nothing_changes_when_dare_refuses(self):
         self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
         refused = DareApiError('Please try again.', status_code=503)
 
@@ -135,6 +134,7 @@ class CodeLifecycleTests(APITestCase):
             ({'access_code': ''}, [refused]),
             ({'access_code_limit': 9}, [refused]),
             ({'access_code': 'SUMMIT'}, [refused]),
+            # DARE takes the new code but refuses to remove the old one.
             ({'access_code': 'SUMMIT'}, [None, refused]),
         ):
             with self.subTest(fields=fields, answers=len(answers)):

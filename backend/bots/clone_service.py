@@ -37,7 +37,9 @@ def _insert_copy(row: models.Model, **changes: object) -> None:
 
 
 def _free_title(bot: Bot, user: CustomUser) -> str:
-    """Copy - Ranger, then Copy - Ranger (2) and so on, cut to fit the column."""
+    """Copy - Ranger, then Copy - Ranger (2) and so on, cut to fit the column.
+
+    A save trims a trailing space, so the cut must not leave one."""
     max_length = Bot._meta.get_field('title').max_length
     taken = set(
         Bot.objects.filter(bot_group=bot.bot_group_id, user=user).values_list('title', flat=True)

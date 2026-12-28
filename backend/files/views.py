@@ -149,7 +149,6 @@ class BotFileViewSet(viewsets.ViewSet):
             bot = Bot.objects.get(id=bot_id)
             file_id = int(pk)
             
-            # Remove file ID from bot's list
             bot.change_files(remove=[file_id])
             
             # Optionally delete from DARE backend if requested

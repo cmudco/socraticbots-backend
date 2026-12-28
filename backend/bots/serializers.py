@@ -130,17 +130,13 @@ class UniqueBotTitleMixin:
     """For every serializer that saves a bot: a creator's titles are unique within a group."""
 
     def validate_title(self, title: str) -> str:
-        if self.instance:
-            bots = Bot.objects.filter(
-                bot_group=self.instance.bot_group_id, user=self.instance.user_id
-            ).exclude(pk=self.instance.pk)
-        else:
-            bots = Bot.objects.filter(
-                bot_group=self.context['bot_group_id'], user=self.context['request'].user
-            )
-        if bots.filter(title=title).exists():
+        bot = self.instance or Bot(
+            bot_group_id=self.context['bot_group_id'], user=self.context['request'].user
+        )
+        same_title = Bot.objects.filter(bot_group=bot.bot_group_id, user=bot.user_id, title=title)
+        if same_title.exclude(pk=bot.pk).exists():
             raise serializers.ValidationError(
-                'A chatbot in this group already has this title. Choose another one.'
+                'You already have a bot with this title in this group. Choose another one.'
             )
         return title
 
