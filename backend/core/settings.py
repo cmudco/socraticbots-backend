@@ -216,8 +216,9 @@ REST_FRAMEWORK = {
         'user': '1200/minute',
         'auth': '5/minute',  # Specific for auth endpoints
         # Per address, which a whole campus may share (users/views.py,
-        # conversations/public_views.py).
+        # access_codes/views.py, conversations/public_views.py).
         'sign_in': '120/minute',
+        'sign_up': '120/minute',
         'session_renewal': '1200/minute',
         'session_end': '300/minute',
         'public_bot': '120/minute',
