@@ -40,6 +40,7 @@ class BotVisibilityTests(APITestCase):
         titles = [bot.title for bot in bots]
         group = self.client.get(self.group_url).json()
         self.assertEqual([bot['title'] for bot in group['bots']], titles)
+        self.assertEqual(group['botsCount'], len(titles))
         listed = self.client.get(f'{self.group_url}bots/').json()
         self.assertEqual([bot['title'] for bot in listed], titles)
         for bot in (self.trails, self.rivers):

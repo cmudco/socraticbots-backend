@@ -47,7 +47,7 @@ class BotGroupSerializer(ManagedAccessCodeSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_bots_count(self, obj):
-        return obj.bots.count()
+        return obj.bots.visible_to(self.context['request'].user).count()
 
     def create(self, validated_data):
         validated_data['owner'] = self.context['request'].user
