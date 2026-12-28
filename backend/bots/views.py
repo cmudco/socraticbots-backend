@@ -55,21 +55,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
                 .order_by('-created_at')
             )
 
-        # Default: groups the user has access to
-        # 1. Groups they own or collaborate on (professors)
-        # 2. Groups they have access via bot group access codes
-        # 3. Groups containing bots they have access to via individual bot access codes
-        qs = (
-            BotGroup.objects
-            .filter(
-                models.Q(owner=user) |
-                models.Q(collaborators=user) |
-                models.Q(subscription_codes__acceptances__user=user) | 
-                models.Q(bots__subscription_codes__acceptances__user=user)
-            )
-            .distinct()
-            .prefetch_related('bots', 'collaborators')
-        )
+        qs = BotGroup.objects.visible_to(user).prefetch_related('bots', 'collaborators')
 
         # Annotate for sorting: owners first, then redeemed (via access codes), then others
         redeemed_exists = SubscriptionCodeAcceptance.objects.filter(
@@ -182,16 +168,9 @@ class BotViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-
-        # Ensure user has access to the bot group
-        bot_group_queryset = BotGroup.objects.filter(
-            models.Q(owner=user) |
-            models.Q(collaborators=user) |
-            models.Q(subscription_codes__acceptances__user=user) |  # Bot group access
-            models.Q(bots__subscription_codes__acceptances__user=user)  # Individual bot access
-        ).distinct()
-        bot_group = get_object_or_404(bot_group_queryset, pk=self.kwargs['bot_group_pk'])
-
+        bot_group = get_object_or_404(
+            BotGroup.objects.visible_to(user), pk=self.kwargs['bot_group_pk']
+        )
         return bot_group.bots.visible_to(user).select_related(
             'bot_group', 'user', 'model_preference', 'prompts', 'theme'
         )

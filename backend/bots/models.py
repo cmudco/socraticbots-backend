@@ -4,6 +4,18 @@ from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 
 
+class BotGroupQuerySet(models.QuerySet):
+    def visible_to(self, user: AbstractBaseUser) -> 'BotGroupQuerySet':
+        """Groups the user owns, collaborates on, or redeemed a code for (its own or a bot's)."""
+        redeemed = user.subscription_code_acceptances.all()
+        return self.filter(
+            models.Q(owner=user)
+            | models.Q(pk__in=user.collaborated_bot_groups.all())
+            | models.Q(pk__in=redeemed.values('subscription_code__bot_group'))
+            | models.Q(pk__in=redeemed.values('subscription_code__bot__bot_group'))
+        )
+
+
 class BotGroup(models.Model):
     """
     Bot Group (formerly Book) - Container for multiple bots
@@ -23,6 +35,8 @@ class BotGroup(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = BotGroupQuerySet.as_manager()
 
     class Meta:
         ordering = ['-created_at']
