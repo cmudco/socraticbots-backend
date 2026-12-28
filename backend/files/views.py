@@ -126,12 +126,7 @@ class BotFileViewSet(viewsets.ViewSet):
             
             # DARE returns a list directly, not a dict with 'files' key
             if upload_result and isinstance(upload_result, list):
-                new_file_ids = [f['id'] for f in upload_result]
-                # Update bot's file IDs
-                current_file_ids = bot.dare_file_ids or []
-                updated_file_ids = list(set(current_file_ids + new_file_ids))
-                bot.dare_file_ids = updated_file_ids
-                bot.save()
+                bot.change_files(add=[f['id'] for f in upload_result])
                 
                 proxied_files = [convert_dare_file_to_bot_file(f) for f in upload_result]
                 
@@ -155,9 +150,7 @@ class BotFileViewSet(viewsets.ViewSet):
             file_id = int(pk)
             
             # Remove file ID from bot's list
-            if bot.dare_file_ids and file_id in bot.dare_file_ids:
-                bot.dare_file_ids.remove(file_id)
-                bot.save()
+            bot.change_files(remove=[file_id])
             
             # Optionally delete from DARE backend if requested
             if request.query_params.get('delete_from_dare') == 'true':

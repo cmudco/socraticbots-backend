@@ -390,15 +390,11 @@ class BotViewSet(viewsets.ModelViewSet):
             for file_id in file_ids:
                 files_client.get_file_content(file_id)
             
-            # Update bot's file IDs
-            current_file_ids = bot.dare_file_ids or []
-            new_file_ids = list(set(current_file_ids + file_ids))
-            bot.dare_file_ids = new_file_ids
-            bot.save()
+            bot.change_files(add=file_ids)
             
             return Response({
                 'message': 'Files attached successfully',
-                'file_ids': new_file_ids
+                'file_ids': bot.dare_file_ids
             })
         except DareApiError as e:
             return Response(
@@ -418,14 +414,11 @@ class BotViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        current_file_ids = bot.dare_file_ids or []
-        new_file_ids = [fid for fid in current_file_ids if fid not in file_ids]
-        bot.dare_file_ids = new_file_ids
-        bot.save()
+        bot.change_files(remove=file_ids)
         
         return Response({
             'message': 'Files detached successfully',
-            'file_ids': new_file_ids
+            'file_ids': bot.dare_file_ids
         })
 
     @action(detail=True, methods=['post'])
