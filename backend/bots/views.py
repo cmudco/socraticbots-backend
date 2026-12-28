@@ -182,49 +182,20 @@ class BotViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        
-        bot_group_id = self.kwargs.get('bot_group_pk')
-        if bot_group_id:
-            # Ensure user has access to the bot group
-            bot_group_queryset = BotGroup.objects.filter(
-                models.Q(owner=user) | 
-                models.Q(collaborators=user) |
-                models.Q(subscription_codes__acceptances__user=user) |  # Bot group access
-                models.Q(bots__subscription_codes__acceptances__user=user)  # Individual bot access
-            ).distinct()
-            
-            bot_group = get_object_or_404(bot_group_queryset, pk=bot_group_id)
-            
-            # For students, filter bots to only those they have specific access to
-            if user.is_student:
-                # Students see only bots they have access to via:
-                # 1. Bot group access codes (all bots in the group)
-                # 2. Individual bot access codes
-                return Bot.objects.filter(
-                    bot_group=bot_group
-                ).filter(
-                    models.Q(bot_group__subscription_codes__acceptances__user=user) |  # Group access
-                    models.Q(subscription_codes__acceptances__user=user)  # Individual access
-                ).distinct().select_related('bot_group', 'user', 'model_preference', 'prompts', 'theme')
-            else:
-                # Professors see all bots in groups they own/collaborate on
-                return Bot.objects.filter(bot_group=bot_group).select_related(
-                    'bot_group', 'user', 'model_preference', 'prompts', 'theme'
-                )
-        
-        # If no bot_group_pk, return all bots user has access to
-        if user.is_student:
-            # Students see only bots they have specific access to
-            return Bot.objects.filter(
-                models.Q(bot_group__subscription_codes__acceptances__user=user) |
-                models.Q(subscription_codes__acceptances__user=user)
-            ).distinct().select_related('bot_group', 'user', 'model_preference', 'prompts', 'theme')
-        else:
-            # Professors see bots they created
-            return Bot.objects.filter(user=user).select_related(
-                'bot_group', 'user', 'model_preference', 'prompts', 'theme'
-            )
-    
+
+        # Ensure user has access to the bot group
+        bot_group_queryset = BotGroup.objects.filter(
+            models.Q(owner=user) |
+            models.Q(collaborators=user) |
+            models.Q(subscription_codes__acceptances__user=user) |  # Bot group access
+            models.Q(bots__subscription_codes__acceptances__user=user)  # Individual bot access
+        ).distinct()
+        bot_group = get_object_or_404(bot_group_queryset, pk=self.kwargs['bot_group_pk'])
+
+        return bot_group.bots.visible_to(user).select_related(
+            'bot_group', 'user', 'model_preference', 'prompts', 'theme'
+        )
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context['bot_group_id'] = self.kwargs.get('bot_group_pk')

@@ -1,6 +1,7 @@
 # bots/models.py
 from django.db import models
 from django.conf import settings
+from django.contrib.auth.base_user import AbstractBaseUser
 
 
 class BotGroup(models.Model):
@@ -28,6 +29,19 @@ class BotGroup(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class BotQuerySet(models.QuerySet):
+    def visible_to(self, user: AbstractBaseUser) -> 'BotQuerySet':
+        """Bots the user created, manages through the group, or redeemed a code for."""
+        redeemed = user.subscription_code_acceptances.all()
+        return self.filter(
+            models.Q(user=user)
+            | models.Q(bot_group__owner=user)
+            | models.Q(bot_group__in=user.collaborated_bot_groups.all())
+            | models.Q(bot_group__in=redeemed.values('subscription_code__bot_group'))
+            | models.Q(pk__in=redeemed.values('subscription_code__bot'))
+        )
 
 
 class Bot(models.Model):
@@ -98,6 +112,8 @@ class Bot(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = BotQuerySet.as_manager()
 
     class Meta:
         ordering = ['created_at']

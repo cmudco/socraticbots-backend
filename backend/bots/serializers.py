@@ -1,6 +1,5 @@
 # bots/serializers.py
 from rest_framework import serializers
-from django.db import models
 from .chat_settings import is_progress_tracked
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from access_codes.models import SubscriptionCodeAcceptance
@@ -280,17 +279,7 @@ class BotGroupDetailSerializer(BotGroupSerializer):
     def get_bots(self, obj):
         """Get only bots the user has access to"""
         user = self.context['request'].user
-        
-        # Filter bots based on user access
-        accessible_bots = obj.bots.filter(
-            models.Q(bot_group__subscription_codes__acceptances__user=user) |  # Group access
-            models.Q(subscription_codes__acceptances__user=user) |  # Individual bot access
-            models.Q(user=user) |  # Bot creator
-            models.Q(bot_group__owner=user) |  # Bot group owner
-            models.Q(bot_group__collaborators=user)  # Bot group collaborator
-        ).distinct()
-        
-        return BotSerializer(accessible_bots, many=True, context=self.context).data
+        return BotSerializer(obj.bots.visible_to(user), many=True, context=self.context).data
 
 
 # Simplified serializers for quick operations
