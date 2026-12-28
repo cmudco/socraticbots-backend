@@ -394,7 +394,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
     def redeem_access_code(self, request):
         """
         Unlock every live voice assignment that uses an access code, for any
-        scoped user. Answers with the oldest of them.
+        scoped user. Returns the oldest.
 
         Supervisors already have global voice-assignment access, so they do not
         participate in access-code subscriptions.

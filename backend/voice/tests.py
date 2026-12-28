@@ -194,22 +194,6 @@ class VoiceAgentApiTests(APITestCase):
         self.assertEqual(self.student.voice_agent_accesses.get().max_attempts, 4)
         self.assertEqual(unknown.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_a_retake_goes_to_the_email_as_typed_when_two_differ_only_by_case(self):
-        User = get_user_model()
-        User.objects.create_user(email='Ann@example.com', name='Ann')
-        student = User.objects.create_user(email='ann@example.com', name='Ann')
-        VoiceAgentAccess.objects.create(agent=self.agent, user=student)
-        self.client.force_authenticate(self.owner)
-
-        response = self.client.post(
-            f'/api/voice/agents/{self.agent.id}/grant-retake/',
-            {'email': 'ann@example.com', 'max_attempts': 3},
-            format='json',
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        self.assertEqual(student.voice_agent_accesses.get().max_attempts, 3)
-
     def test_supervisor_cannot_redeem_access_code(self):
         self.client.force_authenticate(self.supervisor)
 

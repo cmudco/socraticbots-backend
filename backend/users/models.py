@@ -11,14 +11,8 @@ STUDENT_ROLES = frozenset({'USER', 'SB_USER'})
 
 class CustomUserManager(BaseUserManager):
     def find_by_email(self, email: str) -> Optional['CustomUser']:
-        """The person's account, whatever letter case the email was typed or saved in.
-        If several differ only by case, a DARE-linked one comes first, as the others
-        cannot sign in; then the exact match, then the oldest."""
-        return min(
-            self.filter(email__iexact=email),
-            key=lambda user: (user.external_user_id is None, user.email != email, user.pk),
-            default=None,
-        )
+        """The account with this email: an exact match first, then ignoring capital letters."""
+        return self.filter(email=email).first() or self.filter(email__iexact=email).first()
 
     def create_user(self, email, name, password=None, **extra_fields):
         if not email:
