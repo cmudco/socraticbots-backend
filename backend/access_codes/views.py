@@ -21,6 +21,7 @@ class SignUpThrottle(AnonRateThrottle):
 
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([SignUpThrottle])
 def register_user(request):
