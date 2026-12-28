@@ -43,6 +43,17 @@ class BotFileListTests(APITestCase):
         self.assertEqual(response.status_code, 201)
         self._assert_bot('Guide', [30, 20, 9, 5])
 
+    def test_a_save_keeps_the_files_and_spend_added_while_dare_checked_the_model(self):
+        def meanwhile(*args, **kwargs):
+            Bot.objects.filter(pk=self.bot.pk).update(dare_file_ids=[30, 1, 20, 9], budget_used=3)
+
+        with patch('bots.views.BotModelCheckService.check', side_effect=meanwhile):
+            response = self.client.patch(self.bot_url, {'title': 'Guide'}, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self._assert_bot('Guide', [30, 1, 20, 9])
+        self.assertEqual(self.bot.budget_used, 3)
+
     def test_attaching_keeps_what_was_saved_while_dare_checked_the_files(self):
         with patch('bots.views.files_client.get_file_content', side_effect=self._edit_meanwhile):
             response = self.client.post(

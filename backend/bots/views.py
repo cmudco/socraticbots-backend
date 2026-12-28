@@ -293,6 +293,8 @@ class BotViewSet(viewsets.ModelViewSet):
         BotModelCheckService.check(
             instance.user.external_user_id, request.data, bot=instance
         )
+        # Files and spend may have changed while DARE answered.
+        instance.refresh_from_db(from_queryset=Bot.objects.select_for_update())
 
         # Update nested resources if provided
         self._update_model_preferences_if_provided(instance, request.data)
