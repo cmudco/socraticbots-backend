@@ -10,6 +10,7 @@ from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
 from utils.dare_api import DareApiError, auth_client
+from voice.access_codes import live_agents_for_code
 
 from .models import SubscriptionCode
 
@@ -55,6 +56,8 @@ def set_code(
             _sync(user_token, access_code=code, max_capacity=limit)
         return current
 
+    if _is_taken(code):
+        raise ValidationError({'access_code': ['This code is already in use. Choose another one.']})
     issued = SubscriptionCode.objects.create(**target, code=code, limit=limit, created_by=user)
     _sync(user_token, access_code=code, max_capacity=limit)
     if current:
@@ -73,6 +76,14 @@ def delete_code(target: Dict[str, Any], *, user_token: str) -> bool:
 
 def _current_code(target: Dict[str, Any]) -> Optional[SubscriptionCode]:
     return SubscriptionCode.objects.filter(**target, code__isnull=False).first()
+
+
+def _is_taken(code: str) -> bool:
+    """A code opens one bot, one group or a creator's voice assignments, never a mix."""
+    return (
+        SubscriptionCode.objects.filter(code=code).exists()
+        or live_agents_for_code(code).exists()
+    )
 
 
 def _retire(subscription_code: SubscriptionCode, user_token: str) -> None:
