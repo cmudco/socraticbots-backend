@@ -2,7 +2,6 @@
 
 from rest_framework import permissions, serializers, viewsets
 
-from access_codes.utils import user_has_bot_access
 from bots.models import Bot
 from users.authentication import JWTAuthentication
 
@@ -29,7 +28,7 @@ class NoteViewSet(viewsets.ModelViewSet):
         if not bot_id:
             raise serializers.ValidationError({'bot_id': 'This field is required.'})
 
-        bot = Bot.objects.filter(id=bot_id).first()
-        if bot is None or not user_has_bot_access(self.request.user, bot):
+        bot = Bot.objects.visible_to(self.request.user).filter(id=bot_id).first()
+        if bot is None:
             raise serializers.ValidationError({'bot_id': 'No Bot matches the given query.'})
         serializer.save(bot=bot, user=self.request.user)

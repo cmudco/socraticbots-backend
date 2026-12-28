@@ -85,3 +85,11 @@ class NotePrivacyTests(APITestCase):
         self.assertEqual(self._as(self.classmate).post(NOTES_URL, body).status_code, 201)
         self.assertEqual(self._as(self.outsider).post(NOTES_URL, body).status_code, 400)
         self.assertEqual(self._titles(self.classmate, NOTES_URL), ['Acadia'])
+
+    def test_whoever_sees_a_bot_can_write_notes_on_it(self):
+        self.bot.bot_group.collaborators.add(self.outsider)
+        body = {'bot_id': self.bot.pk, 'title': 'Acadia', 'content': 'Sunrise'}
+        for user in (self.teacher, self.outsider):
+            with self.subTest(user=user.name):
+                self.assertEqual(self._as(user).post(NOTES_URL, body).status_code, 201)
+                self.assertEqual(self._titles(user, NOTES_URL), ['Acadia'])
