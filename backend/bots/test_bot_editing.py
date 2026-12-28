@@ -1,4 +1,4 @@
-"""Titles stay unique, a clone keeps the settings, and a refused save changes nothing."""
+"""Titles stay unique, a clone keeps the settings, and a refused save changes nothing here."""
 
 from unittest.mock import patch
 
@@ -127,6 +127,15 @@ class CloneTests(BotEditingTestCase):
         bot = self._bot('R' * 255)
         titles = [self._clone(bot).title for _ in range(2)]
         self.assertEqual(titles, ['Copy - ' + 'R' * 248, 'Copy - ' + 'R' * 244 + ' (2)'])
+
+    def test_a_cut_title_survives_saving_the_clone_unchanged(self):
+        bot = self._bot('R' * 247 + ' XYZ')
+        first = self._clone(bot)
+        self.client.patch(self._url(first), {'title': first.title}, format='json')
+        second = self._clone(bot)
+        response = self.client.patch(self._url(second), {'title': second.title}, format='json')
+
+        self.assertEqual((response.status_code, response.json().get('title')), (200, second.title))
 
     def test_a_clone_has_the_settings_of_the_original(self):
         bot = self._bot(

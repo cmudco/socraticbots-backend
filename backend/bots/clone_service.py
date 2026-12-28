@@ -44,6 +44,6 @@ def _free_title(bot: Bot, user: CustomUser) -> str:
     )
     for number in count(1):
         suffix = f' ({number})' if number > 1 else ''
-        title = f'Copy - {bot.title}'[:max_length - len(suffix)] + suffix
+        title = f'Copy - {bot.title}'[:max_length - len(suffix)].rstrip() + suffix
         if title not in taken:
             return title
