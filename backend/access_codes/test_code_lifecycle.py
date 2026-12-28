@@ -191,6 +191,20 @@ class CodeLifecycleTests(APITestCase):
         self.assertEqual((self.bot.title, self.group.title), ('Ranger', 'National parks'))
         self.assertEqual(teacher.post(generate_url, {'code': 'FREE'}, format='json').status_code, 201)
 
+    def test_a_code_or_limit_that_does_not_fit_is_refused(self):
+        for field, value, refused in (
+            ('access_code', 'A' * 256, 'accessCode'),
+            ('access_code_limit', -1, 'accessCodeLimit'),
+            ('access_code_limit', 99_999_999_999, 'accessCodeLimit'),
+        ):
+            with self.subTest(refused=refused, value=value):
+                response = self._as(self.teacher).patch(
+                    self.bot_url, {'access_code': 'TRAILS', field: value}, format='json'
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(list(response.json()), [refused])
+        self.sync.assert_not_called()
+
     def test_a_deleted_code_can_be_used_again_anywhere(self):
         self._save(self.bot_url, access_code='TRAILS', access_code_limit=5)
         self._redeem(self.student, 'TRAILS')

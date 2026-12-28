@@ -7,12 +7,18 @@ with the same codes, so a change that DARE refuses is not made here either.
 from typing import Any, Dict, Mapping, Optional
 
 from django.db import transaction
+from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
 from utils.dare_api import DareApiError, auth_client
 from voice.access_codes import live_agents_for_code
 
 from .models import SubscriptionCode
+
+
+class _CodeFields(serializers.Serializer):
+    access_code = serializers.CharField(max_length=255)
+    access_code_limit = serializers.IntegerField(min_value=0, max_value=2_147_483_647)
 
 
 def update_access_code(
@@ -48,6 +54,7 @@ def set_code(
     current = _current_code(target)
     if limit is None:
         limit = current.limit if current else 0
+    _CodeFields(data={'access_code': code, 'access_code_limit': limit}).is_valid(raise_exception=True)
 
     if current and current.code == code:
         if current.limit != limit:
