@@ -1,11 +1,10 @@
 """
-Voice-assignment access codes as a sign-up credential.
+Voice-assignment access codes.
 
-A voice agent's ``access_code`` unlocks the assignment for existing users
-(``redeem_access_code``). This module lets the same code also create an
-account: the code is mirrored into DARE as a RESEARCHER registration code so
-DARE's own registration path assigns the role, and after registration every
-live assignment sharing the code (same creator) is unlocked here.
+A voice agent's ``access_code`` unlocks every live assignment sharing the code
+(same creator), whether an existing user redeems it or a new user signs up with
+it. For sign-up the code is mirrored into DARE as a RESEARCHER registration code
+so DARE's own registration path assigns the role.
 
 DARE calls fail closed both when a creator saves a code and during
 registration (which re-ensures the code, so agents created before this
@@ -28,7 +27,7 @@ VOICE_PROVISIONER = 'SOCRATIC_VOICE'
 
 
 class VoiceAccessCodeError(Exception):
-    """A code that must not be used for sign-up, with a user-facing message."""
+    """A code that must not be used, with a user-facing message."""
 
 
 @dataclass(frozen=True)
@@ -45,26 +44,26 @@ def normalize_voice_access_code(value: Optional[str]) -> str:
 
 
 def live_agents_for_code(code: str) -> QuerySet:
-    """Agents a code can unlock: same matching rules as ``redeem_access_code``."""
+    """Agents a code can unlock."""
     code = normalize_voice_access_code(code)
     if not code:
         return VoiceAgent.objects.none()
     return VoiceAgent.objects.filter(access_code=code, is_deleted=False, is_active=True)
 
 
-def resolve_voice_signup_code(code: str) -> Optional[VoiceCodeMatch]:
+def resolve_voice_access_code(code: str) -> Optional[VoiceCodeMatch]:
     """
-    Every live assignment a sign-up code unlocks, or ``None`` if no voice agent
-    uses the code. A code shared across creators is refused: there is no way to
-    tell which assignment the new user was invited to.
+    Every live assignment a code unlocks, or ``None`` if no voice agent uses the
+    code. A code shared across creators is refused: there is no way to tell which
+    assignment the user was invited to.
     """
     agents = list(live_agents_for_code(code).order_by('created_at', 'pk'))
     if not agents:
         return None
     if len({agent.user_id for agent in agents}) > 1:
         raise VoiceAccessCodeError(
-            "This access code is used by more than one instructor and cannot be used to "
-            "sign up. Ask your instructor for a new code."
+            "This access code is used by more than one instructor. "
+            "Ask your instructor for a new code."
         )
     return VoiceCodeMatch(agents=agents)
 

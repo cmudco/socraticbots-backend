@@ -125,6 +125,48 @@ class VoiceAgentApiTests(APITestCase):
         )
         self.assertEqual(start.status_code, 201)
 
+    def _agent_with_the_same_code(self, owner, **fields):
+        return VoiceAgent.objects.create(
+            user=owner,
+            name='National parks exam',
+            system_prompt='Ask about national parks.',
+            status=VoiceAgentStatus.ACTIVE,
+            voice_provider=VoiceProvider.MISTRAL_VOICE,
+            access_code=self.agent.access_code,
+            **fields,
+        )
+
+    def test_redeeming_unlocks_every_live_assignment_that_uses_the_code(self):
+        homework = self._agent_with_the_same_code(self.owner)
+        exam = self._agent_with_the_same_code(self.owner, default_max_attempts=2)
+        self._agent_with_the_same_code(self.owner, is_active=False)
+        VoiceAgentAccess.objects.create(agent=self.agent, user=self.student, max_attempts=5)
+
+        response = self.client.post(
+            '/api/voice/agents/redeem_access_code/',
+            {'access_code': self.agent.access_code},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            dict(self.student.voice_agent_accesses.values_list('agent_id', 'max_attempts')),
+            {self.agent.id: 5, homework.id: 1, exam.id: 2},
+        )
+
+    def test_a_code_used_by_two_creators_unlocks_nothing(self):
+        self._agent_with_the_same_code(self.creator)
+
+        response = self.client.post(
+            '/api/voice/agents/redeem_access_code/',
+            {'access_code': self.agent.access_code},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('more than one instructor', response.data['error'])
+        self.assertFalse(self.student.voice_agent_accesses.exists())
+
     def test_supervisor_cannot_redeem_access_code(self):
         self.client.force_authenticate(self.supervisor)
 

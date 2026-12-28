@@ -10,7 +10,7 @@ from voice.access_codes import (
     VoiceAccessCodeError,
     ensure_signup_code_in_dare,
     grant_voice_access,
-    resolve_voice_signup_code,
+    resolve_voice_access_code,
 )
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 
@@ -187,7 +187,7 @@ class RegistrationSerializer(serializers.Serializer):
         # they would demand different roles, so the collision is refused outright.
         board_code = SubscriptionCode.objects.filter(code=value).first()
         try:
-            voice_match = resolve_voice_signup_code(value)
+            voice_match = resolve_voice_access_code(value)
         except VoiceAccessCodeError as exc:
             raise serializers.ValidationError(str(exc))
         if board_code and voice_match:
