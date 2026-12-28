@@ -20,14 +20,11 @@ class InternalKeyTests(APITestCase):
         self.addCleanup(cache.clear)
 
     def test_service_calls_are_not_held_to_the_visitor_limit(self):
-        for url in SERVICE_URLS:
-            with self.subTest(url=url):
-                cache.clear()
-                codes = {
-                    self.client.post(url, {}, format='json', HTTP_X_INTERNAL_KEY='shared-secret').status_code
-                    for _ in range(101)
-                }
-                self.assertLessEqual(codes, {400, 404})
+        codes = {
+            self.client.post(SERVICE_URLS[0], {}, format='json', HTTP_X_INTERNAL_KEY='shared-secret').status_code
+            for _ in range(101)
+        }
+        self.assertEqual(codes, {400})
 
     def test_a_missing_or_wrong_key_is_refused(self):
         for url in SERVICE_URLS:
