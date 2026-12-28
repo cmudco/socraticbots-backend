@@ -1,4 +1,4 @@
-"""Only the people who manage a bot may change it; everyone with access may read it."""
+"""Only creators who manage a bot may change it; everyone with access may read it."""
 
 from unittest.mock import Mock
 
@@ -75,6 +75,37 @@ class BotWriteAccessTests(APITestCase):
                 self.assertEqual(response.status_code, 200)
                 self.bot.refresh_from_db()
                 self.assertEqual(self.bot.dare_file_ids, left)
+
+    def test_managing_a_bot_needs_a_creator_role(self):
+        student_group = BotGroup.objects.create(owner=self.student, title='State parks')
+        student_bot = Bot.objects.create(
+            user=self.student, bot_group=student_group, title='Guide', subject='Parks',
+            topic='Trails', dare_file_ids=[1, 2, 3],
+        )
+        self.group.collaborators.add(self.student)
+        for bot in (student_bot, self.bot):
+            url = f'/api/bot-groups/{bot.bot_group_id}/bots/{bot.pk}/'
+            before = Bot.objects.filter(pk=bot.pk).values().get()
+            for role in ('USER', 'SB_USER'):
+                self.student._cached_role = role
+                self.client.force_authenticate(self.student)
+                self.assertEqual(self.client.get(url).status_code, 200)
+                for method, path, body in (
+                    ('patch', url, {'title': 'Renamed'}),
+                    ('post', f'{url}attach_files/', {'file_ids': [4]}),
+                    ('post', f'{url}detach_files/', {'file_ids': [2]}),
+                    ('post', f'{url}clone/', {}),
+                    ('delete', url, {}),
+                ):
+                    with self.subTest(bot=bot.title, role=role, method=method, path=path):
+                        response = getattr(self.client, method)(path, body, format='json')
+                        self.assertEqual(response.status_code, 403)
+            self.assertEqual(Bot.objects.filter(pk=bot.pk).values().get(), before)
+
+        self.student._cached_role = 'CREATOR'
+        url = f'/api/bot-groups/{student_group.pk}/bots/{student_bot.pk}/'
+        response = self.client.patch(url, {'title': 'Renamed'}, format='json')
+        self.assertEqual(response.status_code, 200)
 
     def test_a_new_action_is_closed_to_readers(self):
         view = Mock(action='publish', detail=True)
