@@ -73,6 +73,12 @@ def get_or_create_bot_conversation(request, bot_id):
                 'error': 'You do not have access to this bot'
             }, status=status.HTTP_403_FORBIDDEN)
 
+        if not bot.is_active:
+            return Response({
+                'code': 'BOT_INACTIVE',
+                'message': 'This bot is currently inactive',
+            }, status=status.HTTP_403_FORBIDDEN)
+
         # Get auth token for DARE API
         auth_header = request.headers.get('Authorization', '')
         if not auth_header.startswith('Bearer '):
