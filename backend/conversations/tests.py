@@ -1,8 +1,12 @@
-"""A creator reads the visitor chats of their own bots, without the visitors' session ids."""
+"""
+A creator reads the visitor chats of their own bots, without the visitors' session ids.
+A class on one address can open a public bot.
+"""
 
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from rest_framework.test import APITestCase
 
 from bots.models import Bot, BotGroup
@@ -62,3 +66,22 @@ class VisitorChatTests(APITestCase):
         dare_get.return_value = Mock(status_code=200, json=lambda: {'messages': []})
         self.assertEqual(self._get(self.owner, 'conversations/park-chat/messages').status_code, 200)
         self.assertEqual(dare_get.call_args.kwargs['params'], {'bot_id': self.bot.pk})
+
+
+class PublicBotLimitTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_one_address_gets_120_public_bot_requests_a_minute(self):
+        owner = _creator('owner', 1)
+        group = BotGroup.objects.create(owner=owner, title='National parks')
+        bot = Bot.objects.create(
+            user=owner, bot_group=group, title='Ranger', subject='Parks', topic='Trails',
+            is_publicly_deployed=True,
+        )
+        url = f'/api/conversations/public/bots/{bot.pk}/info/'
+
+        codes = [self.client.get(url).status_code for _ in range(121)]
+
+        self.assertEqual(codes, [200] * 120 + [429])
