@@ -20,6 +20,7 @@ from .constants import MODEL_PREFERENCE_FIELDS
 from .model_check_service import BotModelCheckService
 from .model_dependency_service import BotModelDependencyService, ModelReference
 from .chat_settings import bot_chat_settings
+from .clone_service import clone_bot
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from .permissions import BotGroupPermission, BotPermission
 from .serializers import (
@@ -439,59 +440,14 @@ class BotViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def clone(self, request, pk=None, bot_group_pk=None):
-        """Clone a bot in the same group with title prefixed by 'Copy - '."""
+        """Clone a bot, with its settings, in the same group."""
         bot = self.get_object()
 
         # Only group owner can clone
         if bot.bot_group.owner != request.user:
             return Response({'error': 'Only the group owner can clone bots.'}, status=status.HTTP_403_FORBIDDEN)
 
-        # Create the cloned bot
-        cloned_bot = Bot.objects.create(
-            bot_group=bot.bot_group,
-            user=request.user,
-            title=f"Copy - {bot.title}",
-            subject=bot.subject,
-            topic=bot.topic,
-            dare_file_ids=list(bot.dare_file_ids or []),
-            chat_history_limit=bot.chat_history_limit,
-            tracking_history_limit=bot.tracking_history_limit,
-        )
-        # Copy advanced flag
-        cloned_bot.is_advanced = getattr(bot, 'is_advanced', False)
-        cloned_bot.save(update_fields=['is_advanced'])
-
-        # Clone model preferences if exist
-        try:
-            pref = bot.model_preference
-            BotModelPreference.objects.create(
-                bot=cloned_bot,
-                chat_model_dare_id=pref.chat_model_dare_id,
-                tracking_model_dare_id=pref.tracking_model_dare_id,
-            )
-        except BotModelPreference.DoesNotExist:
-            logger.info(
-                "No model preferences to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        # Clone prompts if exist
-        try:
-            prompts = bot.prompts
-            BotPrompt.objects.create(
-                bot=cloned_bot,
-                greeting=prompts.greeting,
-                chat_prompt=prompts.chat_prompt,
-                tracking_prompt=prompts.tracking_prompt,
-                learning_goals=prompts.learning_goals,
-            )
-        except BotPrompt.DoesNotExist:
-            logger.info(
-                "No prompts to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        serializer = self.get_serializer(cloned_bot)
+        serializer = self.get_serializer(clone_bot(bot, request.user))
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
