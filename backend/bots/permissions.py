@@ -31,7 +31,7 @@ class BotGroupPermission(permissions.BasePermission):
 
 
 class BotPermission(permissions.BasePermission):
-    """Reading follows the queryset; every write is for those who manage the bot."""
+    """Reading follows the queryset; changing a bot is for creator roles who manage it."""
 
     def has_permission(self, request, view):
         # Auth required
@@ -55,6 +55,9 @@ class BotPermission(permissions.BasePermission):
         # Safe methods allowed
         if request.method in permissions.SAFE_METHODS:
             return True
+
+        if not request.user.is_creator:
+            return False
 
         # Only the bot creator can update/delete
         if getattr(view, 'action', None) in {'update', 'partial_update', 'destroy'}:

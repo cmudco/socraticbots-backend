@@ -1,4 +1,4 @@
-"""Only the people who manage a bot may change it; everyone with access may read it."""
+"""Only creators who manage a bot may change it; everyone with access may read it."""
 
 from unittest.mock import Mock
 
@@ -75,6 +75,23 @@ class BotWriteAccessTests(APITestCase):
                 self.assertEqual(response.status_code, 200)
                 self.bot.refresh_from_db()
                 self.assertEqual(self.bot.dare_file_ids, left)
+
+    def test_a_student_cannot_change_a_bot_of_their_own(self):
+        group = BotGroup.objects.create(owner=self.student, title='State parks')
+        bot = Bot.objects.create(
+            user=self.student, bot_group=group, title='Guide', subject='Parks', topic='Trails'
+        )
+        url = f'/api/bot-groups/{group.pk}/bots/{bot.pk}/'
+        self.client.force_authenticate(self.student)
+
+        self.assertEqual(self.client.get(url).status_code, 200)
+        for method, path in (
+            ('patch', url), ('delete', url), ('post', f'{url}clone/'),
+            ('post', f'{url}attach_files/'), ('post', f'{url}detach_files/'),
+        ):
+            with self.subTest(method=method, path=path):
+                response = getattr(self.client, method)(path, {'title': 'Renamed'}, format='json')
+                self.assertEqual(response.status_code, 403)
 
     def test_a_new_action_is_closed_to_readers(self):
         view = Mock(action='publish', detail=True)
