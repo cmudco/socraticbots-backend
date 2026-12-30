@@ -8,6 +8,7 @@ from rest_framework.test import APIClient, APITestCase
 from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
 from bots.models import Bot, BotGroup
 from utils.dare_api import DareApiError
+from voice.models import VoiceAgent
 
 SYNC = 'access_codes.services.auth_client.sync_access_code_to_dare'
 REDEEM_URL = '/api/access-codes/redeem/'
@@ -133,6 +134,7 @@ class CodeLifecycleTests(APITestCase):
             ({'access_code': ''}, [refused]),
             ({'access_code_limit': 9}, [refused]),
             ({'access_code': 'SUMMIT'}, [refused]),
+            # DARE takes the new code but refuses to remove the old one.
             ({'access_code': 'SUMMIT'}, [None, refused]),
         ):
             with self.subTest(fields=fields, answers=len(answers)):
@@ -159,6 +161,48 @@ class CodeLifecycleTests(APITestCase):
         self.sync.reset_mock()
         self._save(self.bot_url, access_code='TRAILS', access_code_limit=5, title='Guide')
 
+        self.sync.assert_not_called()
+
+    def test_a_code_in_use_elsewhere_is_refused_before_dare_hears_of_it(self):
+        other_group = BotGroup.objects.create(owner=self.teacher, title='City parks')
+        SubscriptionCode.objects.create(code='TAKEN', bot_group=other_group, created_by=self.teacher)
+        VoiceAgent.objects.create(
+            user=self.teacher, name='Oral exam', system_prompt='Ask', access_code='SPOKEN'
+        )
+        generate_url = (
+            f'/api/access-codes/bot-groups/{self.group.pk}/bots/{self.bot.pk}/generate/'
+        )
+        teacher = self._as(self.teacher)
+        for code in ('TAKEN', 'SPOKEN'):
+            for response in (
+                teacher.patch(self.bot_url, {'title': 'New', 'access_code': code}, format='json'),
+                teacher.patch(self.group_url, {'title': 'New', 'access_code': code}, format='json'),
+                teacher.post(generate_url, {'code': code}, format='json'),
+            ):
+                with self.subTest(code=code, url=response.request['PATH_INFO']):
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(
+                        response.json(),
+                        {'accessCode': ['This code is already in use. Choose another one.']},
+                    )
+        self.sync.assert_not_called()
+        self.bot.refresh_from_db()
+        self.group.refresh_from_db()
+        self.assertEqual((self.bot.title, self.group.title), ('Ranger', 'National parks'))
+        self.assertEqual(teacher.post(generate_url, {'code': 'FREE'}, format='json').status_code, 201)
+
+    def test_a_code_or_limit_that_does_not_fit_is_refused(self):
+        for field, value, refused in (
+            ('access_code', 'A' * 256, 'accessCode'),
+            ('access_code_limit', -1, 'accessCodeLimit'),
+            ('access_code_limit', 99_999_999_999, 'accessCodeLimit'),
+        ):
+            with self.subTest(refused=refused, value=value):
+                response = self._as(self.teacher).patch(
+                    self.bot_url, {'access_code': 'TRAILS', field: value}, format='json'
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(list(response.json()), [refused])
         self.sync.assert_not_called()
 
     def test_a_deleted_code_can_be_used_again_anywhere(self):

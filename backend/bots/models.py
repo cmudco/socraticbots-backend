@@ -1,5 +1,7 @@
 # bots/models.py
-from django.db import models
+from typing import Iterable
+
+from django.db import models, transaction
 from django.conf import settings
 
 
@@ -106,6 +108,15 @@ class Bot(models.Model):
 
     def __str__(self):
         return f"{self.bot_group.title} - {self.title}"
+
+    def change_files(self, *, add: Iterable[int] = (), remove: Iterable[int] = ()) -> None:
+        """Change the saved file list, which may be newer than the one on this instance."""
+        with transaction.atomic():
+            saved = Bot.objects.select_for_update().get(pk=self.pk)
+            file_ids = dict.fromkeys([*(saved.dare_file_ids or []), *add])
+            saved.dare_file_ids = [file_id for file_id in file_ids if file_id not in remove]
+            saved.save(update_fields=['dare_file_ids', 'updated_at'])
+        self.dare_file_ids = saved.dare_file_ids
 
 
 class BotModelPreference(models.Model):

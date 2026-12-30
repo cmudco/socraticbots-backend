@@ -20,6 +20,7 @@ from .constants import MODEL_PREFERENCE_FIELDS
 from .model_check_service import BotModelCheckService
 from .model_dependency_service import BotModelDependencyService, ModelReference
 from .chat_settings import bot_chat_settings
+from .clone_service import clone_bot
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from .permissions import BotGroupPermission, BotPermission
 from .serializers import (
@@ -97,6 +98,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code"""
         instance = self.get_object()
@@ -106,13 +108,13 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
 
-        # Handle access code update if provided
+        self.perform_update(serializer)
+
+        # Last, because a DARE call can't be rolled back
         update_access_code(
             {'bot_group': instance}, request.data, user=request.user, user_token=self._get_user_token()
         )
 
-        # Perform update and return refreshed data
-        self.perform_update(serializer)
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
 
@@ -245,30 +247,12 @@ class BotViewSet(viewsets.ModelViewSet):
         else:
             bot_group = None
         
-        title = serializer.validated_data.get('title')
-        if bot_group and title:
-            existing_bot = Bot.objects.filter(
-                bot_group=bot_group,
-                title=title,
-                user=request.user
-            ).first()
-            
-            if existing_bot:
-                serializer = self.get_serializer(existing_bot)
-                headers = self.get_success_headers(serializer.data)
-                return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
-        
         BotModelCheckService.check(request.user.external_user_id, request.data)
 
         # Create the bot first
         bot = serializer.save(user=request.user, bot_group=bot_group)
         
         # Handle inline fields using existing helper methods
-        # Access code handling
-        update_access_code(
-            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
-        )
-        
         # Model preferences
         self._update_model_preferences_if_provided(bot, request.data)
         
@@ -281,6 +265,11 @@ class BotViewSet(viewsets.ModelViewSet):
         # Quick prompts
         self._update_quick_prompts_if_provided(bot, request.data)
 
+        # Last, because a DARE call can't be rolled back
+        update_access_code(
+            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         # Refresh and return updated data
         bot.refresh_from_db()
         serializer = self.get_serializer(bot)
@@ -291,6 +280,7 @@ class BotViewSet(viewsets.ModelViewSet):
         # This method is now handled by the create override above
         pass
     
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code, model preferences, and prompts"""
         instance = self.get_object()
@@ -303,18 +293,21 @@ class BotViewSet(viewsets.ModelViewSet):
         BotModelCheckService.check(
             instance.user.external_user_id, request.data, bot=instance
         )
+        # Files and spend may have changed while DARE answered.
+        instance.refresh_from_db(from_queryset=Bot.objects.select_for_update())
 
         # Update nested resources if provided
-        update_access_code(
-            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
-        )
         self._update_model_preferences_if_provided(instance, request.data)
         self._update_prompts_if_provided(instance, request.data)
         self._update_theme_if_provided(instance, request.data)
         self._update_quick_prompts_if_provided(instance, request.data)
-
-        # Perform update and return refreshed data
         self.perform_update(serializer)
+
+        # Last, because a DARE call can't be rolled back
+        update_access_code(
+            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         self._clear_prefetch_cache(instance)
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
@@ -399,15 +392,11 @@ class BotViewSet(viewsets.ModelViewSet):
             for file_id in file_ids:
                 files_client.get_file_content(file_id)
             
-            # Update bot's file IDs
-            current_file_ids = bot.dare_file_ids or []
-            new_file_ids = list(set(current_file_ids + file_ids))
-            bot.dare_file_ids = new_file_ids
-            bot.save()
+            bot.change_files(add=file_ids)
             
             return Response({
                 'message': 'Files attached successfully',
-                'file_ids': new_file_ids
+                'file_ids': bot.dare_file_ids
             })
         except DareApiError as e:
             return Response(
@@ -427,71 +416,23 @@ class BotViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        current_file_ids = bot.dare_file_ids or []
-        new_file_ids = [fid for fid in current_file_ids if fid not in file_ids]
-        bot.dare_file_ids = new_file_ids
-        bot.save()
+        bot.change_files(remove=file_ids)
         
         return Response({
             'message': 'Files detached successfully',
-            'file_ids': new_file_ids
+            'file_ids': bot.dare_file_ids
         })
 
     @action(detail=True, methods=['post'])
     def clone(self, request, pk=None, bot_group_pk=None):
-        """Clone a bot in the same group with title prefixed by 'Copy - '."""
+        """Clone a bot, with its settings, in the same group."""
         bot = self.get_object()
 
         # Only group owner can clone
         if bot.bot_group.owner != request.user:
             return Response({'error': 'Only the group owner can clone bots.'}, status=status.HTTP_403_FORBIDDEN)
 
-        # Create the cloned bot
-        cloned_bot = Bot.objects.create(
-            bot_group=bot.bot_group,
-            user=request.user,
-            title=f"Copy - {bot.title}",
-            subject=bot.subject,
-            topic=bot.topic,
-            dare_file_ids=list(bot.dare_file_ids or []),
-            chat_history_limit=bot.chat_history_limit,
-            tracking_history_limit=bot.tracking_history_limit,
-        )
-        # Copy advanced flag
-        cloned_bot.is_advanced = getattr(bot, 'is_advanced', False)
-        cloned_bot.save(update_fields=['is_advanced'])
-
-        # Clone model preferences if exist
-        try:
-            pref = bot.model_preference
-            BotModelPreference.objects.create(
-                bot=cloned_bot,
-                chat_model_dare_id=pref.chat_model_dare_id,
-                tracking_model_dare_id=pref.tracking_model_dare_id,
-            )
-        except BotModelPreference.DoesNotExist:
-            logger.info(
-                "No model preferences to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        # Clone prompts if exist
-        try:
-            prompts = bot.prompts
-            BotPrompt.objects.create(
-                bot=cloned_bot,
-                greeting=prompts.greeting,
-                chat_prompt=prompts.chat_prompt,
-                tracking_prompt=prompts.tracking_prompt,
-                learning_goals=prompts.learning_goals,
-            )
-        except BotPrompt.DoesNotExist:
-            logger.info(
-                "No prompts to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        serializer = self.get_serializer(cloned_bot)
+        serializer = self.get_serializer(clone_bot(bot, request.user))
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 

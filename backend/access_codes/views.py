@@ -10,7 +10,6 @@ from .serializers import RegistrationSerializer, RegistrationSuccessSerializer, 
 from .services import delete_code, set_code
 from users.authentication import JWTAuthentication
 from bots.models import Bot, BotGroup
-from voice.access_codes import live_agents_for_code
 import string
 import random
 
@@ -175,20 +174,7 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
             except (TypeError, ValueError):
                 limit_value = None
         
-        if custom_code:
-            # Check if custom code already exists (as a bot code or a live voice assignment code)
-            if (
-                SubscriptionCode.objects.filter(code=custom_code).exclude(bot=bot).exists()
-                or live_agents_for_code(custom_code).exists()
-            ):
-                return Response(
-                    {'error': 'This access code is already in use'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            code = custom_code
-        else:
-            # Generate unique code
-            code = generate_unique_code()
+        code = custom_code or generate_unique_code()
 
         user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
         access_code = set_code({'bot': bot}, code, limit_value, user=user, user_token=user_token)
