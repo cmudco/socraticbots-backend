@@ -2,9 +2,10 @@ from django.shortcuts import render, get_object_or_404
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
-from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.decorators import api_view, permission_classes, authentication_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 from .serializers import RegistrationSerializer, RegistrationSuccessSerializer, SubscriptionCodeSerializer, RedeemSubscriptionCodeSerializer, RedeemSuccessSerializer
 from .services import delete_code, set_code
@@ -13,10 +14,15 @@ from bots.models import Bot, BotGroup
 import string
 import random
 
-# Create your views here.
+# A class signs up together from one address, and failed tries count too.
+class SignUpThrottle(AnonRateThrottle):
+    scope = 'sign_up'
+
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SignUpThrottle])
 def register_user(request):
     """
     Register a new user in SocraticBots with access code validation.
