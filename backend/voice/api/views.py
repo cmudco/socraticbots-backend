@@ -32,7 +32,13 @@ from voice.constants import (
     ConversationStatus, VoiceAgentStatus, VoiceProvider, VoiceTeamRole,
     parse_elevenlabs_agent_name, agent_belongs_to_user,
 )
-from voice.access_codes import release_agent_code_in_dare
+from voice.access_codes import (
+    VoiceAccessCodeError,
+    grant_voice_access,
+    normalize_voice_access_code,
+    release_agent_code_in_dare,
+    resolve_voice_access_code,
+)
 from voice.access import (
     resolve_access, get_accessible_agents_queryset,
     can_create_voice_agents,
@@ -387,7 +393,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'])
     def redeem_access_code(self, request):
         """
-        Allow any scoped user to unlock a voice assignment using an access code.
+        Unlock every live voice assignment that uses an access code, for any
+        scoped user. Returns the oldest.
 
         Supervisors already have global voice-assignment access, so they do not
         participate in access-code subscriptions.
@@ -401,32 +408,30 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        code = request.data.get('access_code', '').strip()
+        code = normalize_voice_access_code(request.data.get('access_code'))
         if not code:
             return Response(
                 {"error": "access_code is required"},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        agent = VoiceAgent.objects.filter(
-            access_code=code, is_deleted=False, is_active=True
-        ).first()
+        try:
+            match = resolve_voice_access_code(code)
+        except VoiceAccessCodeError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not agent:
+        if not match:
             return Response(
                 {"error": "Invalid access code"},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        VoiceAgentAccess.objects.get_or_create(
-            agent=agent,
-            user=request.user,
-            defaults={"max_attempts": agent.default_max_attempts},
-        )
-        logger.info(f"User {request.user.id} redeemed access code for agent {agent.id}")
+        grant_voice_access(request.user, match.agents)
+        agent_ids = [agent.id for agent in match.agents]
+        logger.info(f"User {request.user.id} redeemed access code for agents {agent_ids}")
 
         return Response(
-            VoiceAgentSerializer(agent, context={'request': request}).data,
+            VoiceAgentSerializer(match.agents[0], context={'request': request}).data,
             status=status.HTTP_200_OK
         )
 
@@ -756,9 +761,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             )
 
         User = get_user_model()
-        try:
-            target_user = User.objects.get(email=email)
-        except User.DoesNotExist:
+        target_user = User.objects.find_by_email(email)
+        if target_user is None:
             return Response(
                 {"error": f"User with email '{email}' not found"},
                 status=status.HTTP_404_NOT_FOUND
@@ -911,9 +915,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             )
 
         User = get_user_model()
-        try:
-            student = User.objects.get(email=email)
-        except User.DoesNotExist:
+        student = User.objects.find_by_email(email)
+        if student is None:
             return Response(
                 {"error": f"User with email '{email}' not found"},
                 status=status.HTTP_404_NOT_FOUND

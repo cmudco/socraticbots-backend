@@ -10,7 +10,7 @@ from voice.access_codes import (
     VoiceAccessCodeError,
     ensure_signup_code_in_dare,
     grant_voice_access,
-    resolve_voice_signup_code,
+    resolve_voice_access_code,
 )
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 
@@ -187,7 +187,7 @@ class RegistrationSerializer(serializers.Serializer):
         # they would demand different roles, so the collision is refused outright.
         board_code = SubscriptionCode.objects.filter(code=value).first()
         try:
-            voice_match = resolve_voice_signup_code(value)
+            voice_match = resolve_voice_access_code(value)
         except VoiceAccessCodeError as exc:
             raise serializers.ValidationError(str(exc))
         if board_code and voice_match:
@@ -370,7 +370,7 @@ class RegistrationSerializer(serializers.Serializer):
         # DARE lower-cases the email; the login sync looks the local user up by
         # that form, so create it the same way to avoid a second local account.
         email = validated_data['email'].lower()
-        local_user = CustomUser.objects.filter(email__iexact=email).first()
+        local_user = CustomUser.objects.find_by_email(email)
         if local_user is None:
             local_user = CustomUser.objects.create_user(
                 email=email,
