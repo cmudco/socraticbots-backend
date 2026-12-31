@@ -20,31 +20,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def _check_bot_access(bot: Bot, user) -> bool:
-    """
-    Check if user has access to the bot via ownership or access codes.
-    """
-    # Check if user is owner/collaborator of bot group
-    if (bot.bot_group.owner == user or 
-        bot.bot_group.collaborators.filter(id=user.id).exists()):
-        return True
-    
-    # Check if user has access via subscription codes
-    # Direct bot group access
-    bot_group_access = SubscriptionCodeAcceptance.objects.filter(
-        user=user,
-        subscription_code__bot_group=bot.bot_group
-    ).exists()
-
-    # Individual bot access
-    individual_bot_access = SubscriptionCodeAcceptance.objects.filter(
-        user=user,
-        subscription_code__bot=bot
-    ).exists()
-    
-    return bot_group_access or individual_bot_access
-
-
 def _redeemed_access_code_for_bot(bot: Bot, user):
     """
     Return the access-code string the user redeemed for this bot, if any.
@@ -93,9 +68,15 @@ def get_or_create_bot_conversation(request, bot_id):
         # Get the bot and verify user has access
         bot = get_object_or_404(Bot, id=bot_id)
 
-        if not _check_bot_access(bot, user):
+        if not Bot.objects.visible_to(user).filter(pk=bot.pk).exists():
             return Response({
                 'error': 'You do not have access to this bot'
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        if not bot.is_active:
+            return Response({
+                'code': 'BOT_INACTIVE',
+                'message': 'This bot is currently inactive',
             }, status=status.HTTP_403_FORBIDDEN)
 
         # Get auth token for DARE API
@@ -483,7 +464,7 @@ def get_conversation_messages_readonly(request, bot_group_id, bot_id, conversati
 
         # Fetch conversation messages from DARE using internal API
         dare_api = get_conversations_client()
-        conversation_data = dare_api.get_conversation_messages_internal(conversation_id)
+        conversation_data = dare_api.get_conversation_messages_internal(conversation_id, bot_id=bot_id)
 
         logger.info(
             f"Professor {user.id} viewed conversation {conversation_id} "
@@ -526,7 +507,7 @@ def get_anonymous_bot_conversations(request, bot_group_id, bot_id):
         bot_id: ID of the bot
 
     Returns:
-        List of anonymous conversations with conversationId, createdAt, messageCount, sessionId
+        List of anonymous conversations with conversationId, title, createdAt, messageCount, botId
     """
     user = request.user
 

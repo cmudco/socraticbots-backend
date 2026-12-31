@@ -105,6 +105,95 @@ class VoiceAgentApiTests(APITestCase):
                 visible_agent_ids = {agent['id'] for agent in list_response.data}
                 self.assertEqual(visible_agent_ids, {self.agent.id, own_agent.id})
 
+    def test_an_agent_opens_only_after_its_code_is_redeemed(self):
+        VoiceAgent.objects.filter(pk=self.agent.pk).update(voice_provider=VoiceProvider.ELEVENLABS)
+        url = f'/api/voice/agents/{self.agent.id}/'
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        start = self.client.post(
+            f'{url}start_conversation/', {'conversation_id': 'park-exam'}, format='json'
+        )
+        self.assertEqual(start.status_code, 404)
+        self.assertFalse(VoiceConversation.objects.exists())
+
+        self.client.post(
+            '/api/voice/agents/redeem_access_code/', {'access_code': 'REFLECT-123'}, format='json'
+        )
+        self.assertEqual(self.client.get(url).status_code, 200)
+        start = self.client.post(
+            f'{url}start_conversation/', {'conversation_id': 'park-exam'}, format='json'
+        )
+        self.assertEqual(start.status_code, 201)
+
+    def _agent_with_the_same_code(self, owner, **fields):
+        return VoiceAgent.objects.create(
+            user=owner,
+            name='National parks exam',
+            system_prompt='Ask about national parks.',
+            status=VoiceAgentStatus.ACTIVE,
+            voice_provider=VoiceProvider.MISTRAL_VOICE,
+            access_code=self.agent.access_code,
+            **fields,
+        )
+
+    def test_redeeming_unlocks_every_live_assignment_that_uses_the_code(self):
+        homework = self._agent_with_the_same_code(self.owner)
+        exam = self._agent_with_the_same_code(self.owner, default_max_attempts=2)
+        self._agent_with_the_same_code(self.owner, is_active=False)
+        VoiceAgentAccess.objects.create(agent=self.agent, user=self.student, max_attempts=5)
+
+        response = self.client.post(
+            '/api/voice/agents/redeem_access_code/',
+            {'access_code': self.agent.access_code},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            dict(self.student.voice_agent_accesses.values_list('agent_id', 'max_attempts')),
+            {self.agent.id: 5, homework.id: 1, exam.id: 2},
+        )
+
+    def test_a_code_used_by_two_creators_unlocks_nothing(self):
+        self._agent_with_the_same_code(self.creator)
+
+        response = self.client.post(
+            '/api/voice/agents/redeem_access_code/',
+            {'access_code': self.agent.access_code},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('more than one instructor', response.data['error'])
+        self.assertFalse(self.student.voice_agent_accesses.exists())
+
+    def test_a_member_and_a_retake_are_found_by_email_in_any_letter_case(self):
+        VoiceAgentAccess.objects.create(agent=self.agent, user=self.student)
+        self.client.force_authenticate(self.owner)
+        url = f'/api/voice/agents/{self.agent.id}'
+
+        member = self.client.post(
+            f'{url}/add-member/',
+            {'email': 'Creator@Example.com', 'role': 'reviewer', 'scope': 'agent'},
+            format='json',
+        )
+        retake = self.client.post(
+            f'{url}/grant-retake/',
+            {'email': 'Student@Example.com', 'max_attempts': 4},
+            format='json',
+        )
+        unknown = self.client.post(
+            f'{url}/add-member/',
+            {'email': 'nobody@example.com', 'role': 'reviewer', 'scope': 'agent'},
+            format='json',
+        )
+
+        self.assertEqual(member.status_code, status.HTTP_201_CREATED, member.data)
+        self.assertTrue(self.agent.memberships.filter(user=self.creator).exists())
+        self.assertEqual(retake.status_code, status.HTTP_200_OK, retake.data)
+        self.assertEqual(self.student.voice_agent_accesses.get().max_attempts, 4)
+        self.assertEqual(unknown.status_code, status.HTTP_404_NOT_FOUND)
+
     def test_supervisor_cannot_redeem_access_code(self):
         self.client.force_authenticate(self.supervisor)
 

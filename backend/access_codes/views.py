@@ -2,22 +2,27 @@ from django.shortcuts import render, get_object_or_404
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
-from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.decorators import api_view, permission_classes, authentication_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 from .serializers import RegistrationSerializer, RegistrationSuccessSerializer, SubscriptionCodeSerializer, RedeemSubscriptionCodeSerializer, RedeemSuccessSerializer
+from .services import delete_code, set_code
 from users.authentication import JWTAuthentication
-from utils.dare_api import auth_client, DareApiError
 from bots.models import Bot, BotGroup
-from voice.access_codes import live_agents_for_code
 import string
 import random
 
-# Create your views here.
+# A class signs up together from one address, and failed tries count too.
+class SignUpThrottle(AnonRateThrottle):
+    scope = 'sign_up'
+
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SignUpThrottle])
 def register_user(request):
     """
     Register a new user in SocraticBots with access code validation.
@@ -35,11 +40,6 @@ def register_user(request):
             return Response({
                 'error': 'Registration failed',
                 'detail': _validation_message(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({
-                'error': 'Registration failed',
-                'detail': str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
     else:
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -67,15 +67,9 @@ def redeem_access_code(request):
     serializer = RedeemSubscriptionCodeSerializer(data=request.data, context={'request': request})
 
     if serializer.is_valid():
-        try:
-            result = serializer.save()
-            success_serializer = RedeemSuccessSerializer(result)
-            return Response(success_serializer.data, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            return Response({
-                'error': 'Failed to redeem access code',
-                'detail': str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
+        result = serializer.save()
+        success_serializer = RedeemSuccessSerializer(result)
+        return Response(success_serializer.data, status=status.HTTP_201_CREATED)
     else:
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -112,48 +106,41 @@ def list_user_access_codes(request):
     """
     user = request.user
 
-    try:
-        # Get all subscription code acceptances for this user
-        acceptances = (
-            SubscriptionCodeAcceptance.objects
-            .filter(user=user)
-            .select_related('subscription_code', 'subscription_code__bot', 'subscription_code__bot_group')
-        )
+    # Get all subscription code acceptances for this user
+    acceptances = (
+        SubscriptionCodeAcceptance.objects
+        .filter(user=user)
+        .select_related('subscription_code', 'subscription_code__bot', 'subscription_code__bot_group')
+    )
 
-        # Build the response data
-        redeemed_codes = []
-        for acceptance in acceptances:
-            access_code = acceptance.subscription_code
+    # Build the response data
+    redeemed_codes = []
+    for acceptance in acceptances:
+        access_code = acceptance.subscription_code
 
-            # Determine target information
-            if access_code.bot:
-                target_name = f"{access_code.bot.bot_group.title} - {access_code.bot.title}"
-                target_type = "bot"
-            elif access_code.bot_group:
-                target_name = access_code.bot_group.title
-                target_type = "bot_group"
-            else:
-                target_name = "Unknown"
-                target_type = "unknown"
+        # Determine target information
+        if access_code.bot:
+            target_name = f"{access_code.bot.bot_group.title} - {access_code.bot.title}"
+            target_type = "bot"
+        elif access_code.bot_group:
+            target_name = access_code.bot_group.title
+            target_type = "bot_group"
+        else:
+            target_name = "Unknown"
+            target_type = "unknown"
 
-            redeemed_codes.append({
-                'code': access_code.code,
-                'target_name': target_name,
-                'target_type': target_type,
-                'redeemed_at': acceptance.created_at.isoformat(),
-                'access_code_created_at': access_code.created_at.isoformat(),
-            })
+        redeemed_codes.append({
+            'code': access_code.code,
+            'target_name': target_name,
+            'target_type': target_type,
+            'redeemed_at': acceptance.created_at.isoformat(),
+            'access_code_created_at': access_code.created_at.isoformat(),
+        })
 
-        return Response({
-            'redeemed_codes': redeemed_codes,
-            'total_count': len(redeemed_codes)
-        }, status=status.HTTP_200_OK)
-
-    except Exception as e:
-        return Response({
-            'error': 'Failed to retrieve redeemed access codes',
-            'detail': str(e)
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response({
+        'redeemed_codes': redeemed_codes,
+        'total_count': len(redeemed_codes)
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -193,50 +180,11 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
             except (TypeError, ValueError):
                 limit_value = None
         
-        if custom_code:
-            # Check if custom code already exists (as a bot code or a live voice assignment code)
-            if (
-                SubscriptionCode.objects.filter(code=custom_code).exclude(bot=bot).exists()
-                or live_agents_for_code(custom_code).exists()
-            ):
-                return Response(
-                    {'error': 'This access code is already in use'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            code = custom_code
-        else:
-            # Generate unique code
-            code = generate_unique_code()
+        code = custom_code or generate_unique_code()
 
-        # Check if bot already has an access code
-        existing_access_code = SubscriptionCode.objects.filter(bot=bot).first()
-        
-        if existing_access_code:
-            # Update existing access code
-            existing_access_code.code = code
-            if limit_value is not None:
-                existing_access_code.limit = limit_value
-            existing_access_code.save()
-            access_code = existing_access_code
-        else:
-            # Create new access code
-            access_code = SubscriptionCode.objects.create(
-                code=code,
-                bot=bot,
-                created_by=user,
-                limit=(limit_value if limit_value is not None else 0)
-            )
-
-        # Serialize and return the access code
-        serializer = SubscriptionCodeSerializer(access_code)
-
-        # Sync to DARE
         user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
-        auth_client.sync_access_code_to_dare(
-            user_token=user_token,
-            access_code=access_code.code,
-            max_capacity=access_code.limit,
-        )
+        access_code = set_code({'bot': bot}, code, limit_value, user=user, user_token=user_token)
+        serializer = SubscriptionCodeSerializer(access_code)
 
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -244,11 +192,6 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
         return Response(
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to generate bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 
@@ -280,7 +223,7 @@ def get_bot_access_code(request, bot_group_id, bot_id):
             )
 
         # Get the access code for this bot
-        access_code = SubscriptionCode.objects.filter(bot=bot).first()
+        access_code = SubscriptionCode.objects.filter(bot=bot, code__isnull=False).first()
         
         if access_code:
             serializer = SubscriptionCodeSerializer(access_code)
@@ -295,11 +238,6 @@ def get_bot_access_code(request, bot_group_id, bot_id):
         return Response(
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to retrieve bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 
@@ -330,17 +268,8 @@ def delete_bot_access_code(request, bot_group_id, bot_id):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Get and delete the access code for this bot
-        access_code = SubscriptionCode.objects.filter(bot=bot).first()
-        
-        if access_code:
-            # Deactivate in DARE before deleting locally
-            user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=access_code.code, action="delete"
-            )
-            access_code.delete()
+        user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
+        if delete_code({'bot': bot}, user_token=user_token):
             return Response(
                 {'message': 'Bot access code deleted successfully'},
                 status=status.HTTP_204_NO_CONTENT
@@ -355,11 +284,6 @@ def delete_bot_access_code(request, bot_group_id, bot_id):
         return Response(
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to delete bot access code', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 @api_view(['GET'])
@@ -486,11 +410,6 @@ def get_bot_access_users(request, bot_group_id, bot_id):
             {'error': 'Bot not found'},
             status=status.HTTP_404_NOT_FOUND
         )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to retrieve bot access users', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
 
 
 @api_view(['DELETE'])
@@ -576,9 +495,4 @@ def remove_user_bot_access(request, bot_group_id, bot_id, user_id):
         return Response(
             {'error': 'User not found'},
             status=status.HTTP_404_NOT_FOUND
-        )
-    except Exception as e:
-        return Response(
-            {'error': 'Failed to remove user access', 'detail': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

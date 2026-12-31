@@ -113,12 +113,12 @@ class VoiceSessionService:
             conversation.status = ConversationStatus.COMPLETED
             conversation.save()
             return conversation
-        except Exception as exc:
+        except Exception:
             logger.exception("Failed to fetch ElevenLabs transcript")
             conversation.status = ConversationStatus.FAILED
             conversation.ended_at = timezone.now()
             conversation.save(update_fields=['status', 'ended_at'])
-            raise VoiceSessionError(f"Failed to fetch transcript: {exc}", status_code=500)
+            raise VoiceSessionError("Failed to fetch transcript", status_code=500)
 
     @transaction.atomic
     def complete_mistral_conversation(

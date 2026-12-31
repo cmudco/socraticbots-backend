@@ -1,5 +1,6 @@
 #backend/users/models.py
 import uuid
+from typing import Optional
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
@@ -9,6 +10,10 @@ CREATOR_ROLES = frozenset({'CREATOR', 'RESEARCHER', 'SUPERVISOR', 'SUPERADMIN'})
 STUDENT_ROLES = frozenset({'USER', 'SB_USER'})
 
 class CustomUserManager(BaseUserManager):
+    def find_by_email(self, email: str) -> Optional['CustomUser']:
+        """The account with this email: an exact match first, then ignoring capital letters."""
+        return self.filter(email=email).first() or self.filter(email__iexact=email).first()
+
     def create_user(self, email, name, password=None, **extra_fields):
         if not email:
             raise ValueError('The Email field must be set')

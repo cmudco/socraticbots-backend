@@ -3,21 +3,24 @@ import logging
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db import models
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status, permissions
-from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
-from utils.dare_api import models_client, files_client, auth_client
+from access_codes.models import SubscriptionCodeAcceptance
+from access_codes.services import update_access_code
+from utils.dare_api import models_client, files_client
 from utils.dare_api.base import DareApiError
 from utils.internal_auth import require_internal_key
 
 from .constants import MODEL_PREFERENCE_FIELDS
 from .model_check_service import BotModelCheckService
 from .model_dependency_service import BotModelDependencyService, ModelReference
+from .chat_settings import bot_chat_settings
+from .clone_service import clone_bot
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from .permissions import BotGroupPermission, BotPermission
 from .serializers import (
@@ -53,21 +56,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
                 .order_by('-created_at')
             )
 
-        # Default: groups the user has access to
-        # 1. Groups they own or collaborate on (professors)
-        # 2. Groups they have access via bot group access codes
-        # 3. Groups containing bots they have access to via individual bot access codes
-        qs = (
-            BotGroup.objects
-            .filter(
-                models.Q(owner=user) |
-                models.Q(collaborators=user) |
-                models.Q(subscription_codes__acceptances__user=user) | 
-                models.Q(bots__subscription_codes__acceptances__user=user)
-            )
-            .distinct()
-            .prefetch_related('bots', 'collaborators')
-        )
+        qs = BotGroup.objects.visible_to(user).prefetch_related('bots', 'collaborators')
 
         # Annotate for sorting: owners first, then redeemed (via access codes), then others
         redeemed_exists = SubscriptionCodeAcceptance.objects.filter(
@@ -95,6 +84,7 @@ class BotGroupViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code"""
         instance = self.get_object()
@@ -104,11 +94,13 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
 
-        # Handle access code update if provided
-        self._update_access_code_if_provided(instance, request.data)
-
-        # Perform update and return refreshed data
         self.perform_update(serializer)
+
+        # Last, because a DARE call can't be rolled back
+        update_access_code(
+            {'bot_group': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
 
@@ -116,66 +108,6 @@ class BotGroupViewSet(viewsets.ModelViewSet):
         """Extract the user's JWT token from the current request."""
         auth_header = self.request.META.get('HTTP_AUTHORIZATION', '')
         return auth_header.replace('Bearer ', '')
-
-    def _update_access_code_if_provided(self, bot_group, data):
-        """Update bot group access code if access_code or access_code_limit is in request."""
-        if 'access_code' not in data and 'access_code_limit' not in data:
-            return
-
-        code = data.get('access_code')
-        limit = self._normalize_limit(data.get('access_code_limit'))
-        user_token = self._get_user_token()
-
-        # Delete if code is empty or None
-        if code == "" or code is None:
-            # Deactivate in DARE if there was a previous code
-            existing = SubscriptionCode.objects.filter(bot_group=bot_group).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code, action="delete"
-                )
-            SubscriptionCode.objects.filter(bot_group=bot_group).delete()
-            return
-
-        # Create or update access code
-        if code and code.strip():
-            SubscriptionCode.objects.update_or_create(
-                bot_group=bot_group,
-                defaults={
-                    'code': code.strip(),
-                    'limit': limit if limit is not None else 0,
-                    'created_by': self.request.user,
-                }
-            )
-            # Sync to DARE
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=code.strip(),
-                max_capacity=limit if limit is not None else 0,
-            )
-        # Update limit only if code not changing
-        elif limit is not None:
-            SubscriptionCode.objects.filter(bot_group=bot_group).update(limit=limit)
-            # Also sync updated limit to DARE
-            existing = SubscriptionCode.objects.filter(bot_group=bot_group).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code,
-                    max_capacity=limit,
-                )
-
-    def _normalize_limit(self, limit_value):
-        """Convert limit to int, handling empty string and invalid values"""
-        if limit_value is None:
-            return None
-        if limit_value == "":
-            return 0
-        try:
-            return int(limit_value)
-        except (TypeError, ValueError):
-            return None
 
     @action(detail=True, methods=['post'])
     def add_collaborator(self, request, pk=None):
@@ -238,54 +170,19 @@ class BotViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        
-        bot_group_id = self.kwargs.get('bot_group_pk')
-        if bot_group_id:
-            # Ensure user has access to the bot group
-            bot_group_queryset = BotGroup.objects.filter(
-                models.Q(owner=user) | 
-                models.Q(collaborators=user) |
-                models.Q(subscription_codes__acceptances__user=user) |  # Bot group access
-                models.Q(bots__subscription_codes__acceptances__user=user)  # Individual bot access
-            ).distinct()
-            
-            bot_group = get_object_or_404(bot_group_queryset, pk=bot_group_id)
-            
-            # For students, filter bots to only those they have specific access to
-            if user.is_student:
-                # Students see only bots they have access to via:
-                # 1. Bot group access codes (all bots in the group)
-                # 2. Individual bot access codes
-                return Bot.objects.filter(
-                    bot_group=bot_group
-                ).filter(
-                    models.Q(bot_group__subscription_codes__acceptances__user=user) |  # Group access
-                    models.Q(subscription_codes__acceptances__user=user)  # Individual access
-                ).distinct().select_related('bot_group', 'user', 'model_preference', 'prompts', 'theme')
-            else:
-                # Professors see all bots in groups they own/collaborate on
-                return Bot.objects.filter(bot_group=bot_group).select_related(
-                    'bot_group', 'user', 'model_preference', 'prompts', 'theme'
-                )
-        
-        # If no bot_group_pk, return all bots user has access to
-        if user.is_student:
-            # Students see only bots they have specific access to
-            return Bot.objects.filter(
-                models.Q(bot_group__subscription_codes__acceptances__user=user) |
-                models.Q(subscription_codes__acceptances__user=user)
-            ).distinct().select_related('bot_group', 'user', 'model_preference', 'prompts', 'theme')
-        else:
-            # Professors see bots they created
-            return Bot.objects.filter(user=user).select_related(
-                'bot_group', 'user', 'model_preference', 'prompts', 'theme'
-            )
-    
+        bot_group = get_object_or_404(
+            BotGroup.objects.visible_to(user), pk=self.kwargs['bot_group_pk']
+        )
+        return bot_group.bots.visible_to(user).select_related(
+            'bot_group', 'user', 'model_preference', 'prompts', 'theme'
+        )
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context['bot_group_id'] = self.kwargs.get('bot_group_pk')
         return context
     
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         """Override create to handle inline fields"""
         serializer = self.get_serializer(data=request.data)
@@ -300,29 +197,12 @@ class BotViewSet(viewsets.ModelViewSet):
         else:
             bot_group = None
         
-        title = serializer.validated_data.get('title')
-        if bot_group and title:
-            existing_bot = Bot.objects.filter(
-                bot_group=bot_group,
-                title=title,
-                user=request.user
-            ).first()
-            
-            if existing_bot:
-                serializer = self.get_serializer(existing_bot)
-                headers = self.get_success_headers(serializer.data)
-                return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
-        
         BotModelCheckService.check(request.user.external_user_id, request.data)
 
         # Create the bot first
         bot = serializer.save(user=request.user, bot_group=bot_group)
         
         # Handle inline fields using existing helper methods
-        # Access code handling
-        if 'access_code' in request.data or 'access_code_limit' in request.data:
-            self._update_access_code_if_provided(bot, request.data)
-        
         # Model preferences
         self._update_model_preferences_if_provided(bot, request.data)
         
@@ -335,6 +215,11 @@ class BotViewSet(viewsets.ModelViewSet):
         # Quick prompts
         self._update_quick_prompts_if_provided(bot, request.data)
 
+        # Last, because a DARE call can't be rolled back
+        update_access_code(
+            {'bot': bot}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         # Refresh and return updated data
         bot.refresh_from_db()
         serializer = self.get_serializer(bot)
@@ -345,6 +230,7 @@ class BotViewSet(viewsets.ModelViewSet):
         # This method is now handled by the create override above
         pass
     
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Override update to handle access code, model preferences, and prompts"""
         instance = self.get_object()
@@ -357,16 +243,21 @@ class BotViewSet(viewsets.ModelViewSet):
         BotModelCheckService.check(
             instance.user.external_user_id, request.data, bot=instance
         )
+        # Files and spend may have changed while DARE answered.
+        instance.refresh_from_db(from_queryset=Bot.objects.select_for_update())
 
         # Update nested resources if provided
-        self._update_access_code_if_provided(instance, request.data)
         self._update_model_preferences_if_provided(instance, request.data)
         self._update_prompts_if_provided(instance, request.data)
         self._update_theme_if_provided(instance, request.data)
         self._update_quick_prompts_if_provided(instance, request.data)
-
-        # Perform update and return refreshed data
         self.perform_update(serializer)
+
+        # Last, because a DARE call can't be rolled back
+        update_access_code(
+            {'bot': instance}, request.data, user=request.user, user_token=self._get_user_token()
+        )
+
         self._clear_prefetch_cache(instance)
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
@@ -433,66 +324,6 @@ class BotViewSet(viewsets.ModelViewSet):
         auth_header = self.request.META.get('HTTP_AUTHORIZATION', '')
         return auth_header.replace('Bearer ', '')
 
-    def _update_access_code_if_provided(self, bot, data):
-        """Update bot access code if access_code or access_code_limit is in request."""
-        if 'access_code' not in data and 'access_code_limit' not in data:
-            return
-
-        code = data.get('access_code')
-        limit = self._normalize_limit(data.get('access_code_limit'))
-        user_token = self._get_user_token()
-
-        # Delete if code is empty or None
-        if code == "" or code is None:
-            # Deactivate in DARE if there was a previous code
-            existing = SubscriptionCode.objects.filter(bot=bot).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code, action="delete"
-                )
-            SubscriptionCode.objects.filter(bot=bot).delete()
-            return
-
-        # Create or update access code
-        if code and code.strip():
-            SubscriptionCode.objects.update_or_create(
-                bot=bot,
-                defaults={
-                    'code': code.strip(),
-                    'limit': limit if limit is not None else 0,
-                    'created_by': self.request.user,
-                }
-            )
-            # Sync to DARE
-            auth_client.sync_access_code_to_dare(
-                user_token=user_token,
-                access_code=code.strip(),
-                max_capacity=limit if limit is not None else 0,
-            )
-        # Update limit only if code not changing
-        elif limit is not None:
-            SubscriptionCode.objects.filter(bot=bot).update(limit=limit)
-            # Also sync updated limit to DARE
-            existing = SubscriptionCode.objects.filter(bot=bot).first()
-            if existing:
-                auth_client.sync_access_code_to_dare(
-                    user_token=user_token,
-                    access_code=existing.code,
-                    max_capacity=limit,
-                )
-
-    def _normalize_limit(self, limit_value):
-        """Convert limit to int, handling empty string and invalid values"""
-        if limit_value is None:
-            return None
-        if limit_value == "":
-            return 0
-        try:
-            return int(limit_value)
-        except (TypeError, ValueError):
-            return None
-    
     @action(detail=True, methods=['post'])
     def attach_files(self, request, pk=None, bot_group_pk=None):
         """Attach DARE files to a bot"""
@@ -511,15 +342,11 @@ class BotViewSet(viewsets.ModelViewSet):
             for file_id in file_ids:
                 files_client.get_file_content(file_id)
             
-            # Update bot's file IDs
-            current_file_ids = bot.dare_file_ids or []
-            new_file_ids = list(set(current_file_ids + file_ids))
-            bot.dare_file_ids = new_file_ids
-            bot.save()
+            bot.change_files(add=file_ids)
             
             return Response({
                 'message': 'Files attached successfully',
-                'file_ids': new_file_ids
+                'file_ids': bot.dare_file_ids
             })
         except DareApiError as e:
             return Response(
@@ -539,71 +366,23 @@ class BotViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        current_file_ids = bot.dare_file_ids or []
-        new_file_ids = [fid for fid in current_file_ids if fid not in file_ids]
-        bot.dare_file_ids = new_file_ids
-        bot.save()
+        bot.change_files(remove=file_ids)
         
         return Response({
             'message': 'Files detached successfully',
-            'file_ids': new_file_ids
+            'file_ids': bot.dare_file_ids
         })
 
     @action(detail=True, methods=['post'])
     def clone(self, request, pk=None, bot_group_pk=None):
-        """Clone a bot in the same group with title prefixed by 'Copy - '."""
+        """Clone a bot, with its settings, in the same group."""
         bot = self.get_object()
 
         # Only group owner can clone
         if bot.bot_group.owner != request.user:
             return Response({'error': 'Only the group owner can clone bots.'}, status=status.HTTP_403_FORBIDDEN)
 
-        # Create the cloned bot
-        cloned_bot = Bot.objects.create(
-            bot_group=bot.bot_group,
-            user=request.user,
-            title=f"Copy - {bot.title}",
-            subject=bot.subject,
-            topic=bot.topic,
-            dare_file_ids=list(bot.dare_file_ids or []),
-            chat_history_limit=bot.chat_history_limit,
-            tracking_history_limit=bot.tracking_history_limit,
-        )
-        # Copy advanced flag
-        cloned_bot.is_advanced = getattr(bot, 'is_advanced', False)
-        cloned_bot.save(update_fields=['is_advanced'])
-
-        # Clone model preferences if exist
-        try:
-            pref = bot.model_preference
-            BotModelPreference.objects.create(
-                bot=cloned_bot,
-                chat_model_dare_id=pref.chat_model_dare_id,
-                tracking_model_dare_id=pref.tracking_model_dare_id,
-            )
-        except BotModelPreference.DoesNotExist:
-            logger.info(
-                "No model preferences to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        # Clone prompts if exist
-        try:
-            prompts = bot.prompts
-            BotPrompt.objects.create(
-                bot=cloned_bot,
-                greeting=prompts.greeting,
-                chat_prompt=prompts.chat_prompt,
-                tracking_prompt=prompts.tracking_prompt,
-                learning_goals=prompts.learning_goals,
-            )
-        except BotPrompt.DoesNotExist:
-            logger.info(
-                "No prompts to clone for bot %s",
-                getattr(bot, 'id', bot)
-            )
-
-        serializer = self.get_serializer(cloned_bot)
+        serializer = self.get_serializer(clone_bot(bot, request.user))
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -654,7 +433,6 @@ def get_dare_llms(request, model_id=None):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bots_using_model(request, model_id):
     """Return every Socratic bot that stores the given DARE model ID."""
@@ -663,7 +441,6 @@ def get_bots_using_model(request, model_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def nullify_model_references(request, model_id):
     """Clear the model from affected bots and deactivate them atomically."""
@@ -678,7 +455,6 @@ def nullify_model_references(request, model_id):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bots_using_litellm_key(request, key_id):
     """Return every Socratic bot whose model routes through the LiteLLM key."""
@@ -694,7 +470,6 @@ def get_bots_using_litellm_key(request, key_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def nullify_litellm_key_references(request, key_id):
     """Clear a deleted LiteLLM key's models from bots and deactivate them."""
@@ -709,7 +484,6 @@ def nullify_litellm_key_references(request, key_id):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def update_bot_cap(request, bot_id):
     raw = request.data.get('budget')
@@ -751,11 +525,11 @@ def update_bot_cap(request, bot_id):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def get_bot_billing_config(request, bot_id):
     """
-    Internal endpoint: return the slice DARE needs to decide whose wallet pays.
+    Internal endpoint: return the slice DARE needs to decide whose wallet pays,
+    which files the bot's chats may read, and which settings a visitor's chat runs with.
 
     Per-bot ``billing_source`` was removed — billing now follows a simple rule
     DARE applies on its side: charge the requester if authenticated; otherwise
@@ -763,34 +537,31 @@ def get_bot_billing_config(request, bot_id):
     """
     bot = (
         Bot.objects
-        .select_related('user')
+        .select_related('user', 'model_preference', 'prompts')
         .filter(pk=bot_id)
-        .only(
-            'id', 'budget', 'budget_used', 'is_publicly_deployed', 'is_active',
-            'user__external_user_id',
-        )
         .first()
     )
     if bot is None:
         return Response({'error': 'Bot not found'}, status=status.HTTP_404_NOT_FOUND)
 
-    preference = BotModelPreference.objects.filter(bot=bot).first()
+    chat_settings = bot_chat_settings(bot)
     return Response({
         'botId': bot.id,
         'ownerDareUserId': getattr(bot.user, 'external_user_id', None),
-        'chatModelDareId': preference.chat_model_dare_id if preference else None,
-        'trackingModelDareId': preference.tracking_model_dare_id if preference else None,
+        'dareFileIds': bot.dare_file_ids or [],
+        'chatModelDareId': chat_settings['model_id'],
+        'trackingModelDareId': chat_settings['progress_llm_id'],
         'budget': str(bot.budget) if bot.budget is not None else None,
         'budgetUsed': str(bot.budget_used or 0),
         'isPubliclyDeployed': bot.is_publicly_deployed,
         'isActive': bot.is_active,
+        'chatSettings': chat_settings,
         'billingRule': 'AUTO_REQUESTER_OR_OWNER',
     })
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([])
 @require_internal_key
 def update_bot_budget(request):
     bot_id = request.data.get('bot_id')

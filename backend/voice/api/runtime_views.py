@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
+from utils.internal_auth import require_internal_key
 from voice.api.serializers import (
     MistralConversationEndedSerializer,
     MistralConversationStartedSerializer,
@@ -27,28 +28,12 @@ from voice.services.session_service import VoiceSessionService
 logger = logging.getLogger(__name__)
 
 
-def _has_valid_runtime_key(request) -> bool:
-    expected_key = getattr(settings, 'DARE_INTERNAL_KEY', '')
-    received_key = request.headers.get('X-Internal-Key', '')
-    return bool(expected_key and received_key == expected_key)
-
-
-def _reject_invalid_runtime_key() -> Response:
-    logger.info("Invalid voice runtime callback internal key")
-    return Response(
-        {"error": "Invalid internal key"},
-        status=status.HTTP_401_UNAUTHORIZED,
-    )
-
-
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@require_internal_key
 def voice_runtime_conversation_started(request) -> Response:
     """Mark a reserved Mistral session as an active exam attempt."""
-    if not _has_valid_runtime_key(request):
-        return _reject_invalid_runtime_key()
-
     serializer = MistralConversationStartedSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -68,11 +53,9 @@ def voice_runtime_conversation_started(request) -> Response:
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@require_internal_key
 def voice_runtime_conversation_ended(request) -> Response:
     """Receive a completed Mistral voice conversation transcript."""
-    if not _has_valid_runtime_key(request):
-        return _reject_invalid_runtime_key()
-
     try:
         serializer = MistralConversationEndedSerializer(data=request.data)
         if not serializer.is_valid():
@@ -87,10 +70,10 @@ def voice_runtime_conversation_ended(request) -> Response:
             )
 
         return Response({"status": "ok"})
-    except Exception as exc:
+    except Exception:
         logger.exception("Voice runtime callback processing error")
         return Response(
-            {"error": str(exc)},
+            {"error": "Callback processing failed"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
@@ -101,6 +84,7 @@ def voice_runtime_conversation_ended(request) -> Response:
 # Server-to-server endpoint — bypass the project-wide camelCase renderer
 # so the runtime can read the snake_case keys it expects.
 @renderer_classes([JSONRenderer])
+@require_internal_key
 @transaction.atomic
 def voice_runtime_session_context(request, session_id: str) -> Response:
     """Rich per-session config fetched server-to-server by the runtime.
@@ -111,9 +95,6 @@ def voice_runtime_session_context(request, session_id: str) -> Response:
     Authenticated with the same X-Internal-Key as the other runtime
     callbacks.
     """
-    if not _has_valid_runtime_key(request):
-        return _reject_invalid_runtime_key()
-
     try:
         conversation = VoiceConversation.objects.select_for_update(of=('self',)).select_related('agent').get(
             provider_conversation_id=session_id,

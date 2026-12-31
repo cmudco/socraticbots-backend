@@ -2,6 +2,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
+from .chat_settings import bot_chat_settings
 from .models import Bot, BotGroup
 
 
@@ -20,7 +21,7 @@ class RetrievalModeAPITests(APITestCase):
         self.url = f'/api/bot-groups/{self.group.pk}/bots/{self.bot.pk}/'
         self.client.force_authenticate(self.owner)
 
-    def test_all_modes_round_trip_through_api_database_and_public_info(self):
+    def test_all_modes_round_trip_through_api_database_and_visitor_chats(self):
         for mode in ('naive', 'advanced', 'agentic'):
             with self.subTest(mode=mode):
                 response = self.client.patch(self.url, {'ragMode': mode}, format='json')
@@ -29,11 +30,7 @@ class RetrievalModeAPITests(APITestCase):
                 self.bot.refresh_from_db()
                 self.assertEqual(self.bot.rag_mode, mode)
                 self.assertEqual(self.client.get(self.url).json()['ragMode'], mode)
-                self.client.force_authenticate(None)
-                public = self.client.get(f'/api/conversations/public/bots/{self.bot.pk}/info/')
-                self.assertEqual(public.status_code, 200, public.data)
-                self.assertEqual(public.json()['ragMode'], mode)
-                self.client.force_authenticate(self.owner)
+                self.assertEqual(bot_chat_settings(self.bot)['rag_mode'], mode)
 
     def test_default_is_advanced_and_teaching_mode_is_independent(self):
         self.assertEqual(self.bot.rag_mode, 'advanced')

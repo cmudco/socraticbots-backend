@@ -1,0 +1,15 @@
+Django~=5.2.20
+psycopg2-binary~=2.9.10
+python-dotenv~=1.2.4
+djangorestframework~=3.18.3
+djangorestframework-camel-case~=1.4.2
+django-cors-headers~=4.7.0
+whitenoise~=6.9.0
+gunicorn~=23.0.0
+djangorestframework-simplejwt~=5.5.0
+PyJWT~=2.15
+drf-nested-routers~=0.94.1
+requests~=2.34
+httpx~=0.28.1
+weasyprint~=70.0
+sentry-sdk~=2.26.1

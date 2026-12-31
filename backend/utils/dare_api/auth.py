@@ -43,7 +43,7 @@ class DareAuthClient(BaseDareApiClient):
             'password': password
         }
         
-        logger.info(f"Attempting DARE authentication for: {email}")
+        logger.info("Attempting DARE authentication")
         logger.info(f"DARE backend URL: {url}")
         
         try:
@@ -57,13 +57,13 @@ class DareAuthClient(BaseDareApiClient):
                 login_response = self._session_from(response)
                 # Add SocraticBots-specific fields
                 login_response['platform'] = 'SocraticBots'
-                logger.info(f"Successful DARE authentication for: {email}")
+                logger.info("Successful DARE authentication")
                 return login_response
             else:
                 # Login failed, parse error response
                 error_data = response.json() if response.content else {'error': 'Authentication failed'}
                 error_message = self._parse_dare_error(response) if response.content else 'Authentication failed'
-                logger.warning(f"Failed DARE authentication for: {email}")
+                logger.warning("Failed DARE authentication")
                 raise DareApiError(
                     message=error_message,
                     status_code=response.status_code,
@@ -71,9 +71,9 @@ class DareAuthClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE backend: {str(e)}")
+            logger.error(f"Error connecting to DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Unable to connect to authentication service: {str(e)}"
+                message=f"Unable to connect to authentication service: {type(e).__name__}"
             )
     
     def request_password_reset(self, email: str) -> Dict[str, Any]:
@@ -111,9 +111,9 @@ class DareAuthClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE backend for password reset: {str(e)}")
+            logger.error(f"Error connecting to DARE backend for password reset: {type(e).__name__}")
             raise DareApiError(
-                message=f"Unable to connect to authentication service: {str(e)}"
+                message=f"Unable to connect to authentication service: {type(e).__name__}"
             )
 
     def register_user(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -133,7 +133,7 @@ class DareAuthClient(BaseDareApiClient):
         headers = self._get_headers()
         
         try:
-            response = requests.post(url, json=user_data, headers=headers)
+            response = requests.post(url, json=user_data, headers=headers, timeout=self.REQUEST_TIMEOUT)
             
             if response.status_code == 201:
                 return response.json()
@@ -147,7 +147,7 @@ class DareAuthClient(BaseDareApiClient):
                 
         except requests.RequestException as e:
             raise DareApiError(
-                message=f"Failed to connect to DARE backend: {str(e)}",
+                message=f"Failed to connect to DARE backend: {type(e).__name__}",
                 details=user_data
             )
     
@@ -165,7 +165,7 @@ class DareAuthClient(BaseDareApiClient):
         headers = self._get_headers()
         
         try:
-            response = requests.post(url, json={'token': token}, headers=headers)
+            response = requests.post(url, json={'token': token}, headers=headers, timeout=self.REQUEST_TIMEOUT)
             return response.status_code == 200
         except requests.RequestException:
             return False
@@ -206,9 +206,9 @@ class DareAuthClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE backend for user info: {str(e)}")
+            logger.error(f"Error connecting to DARE backend for user info: {type(e).__name__}")
             raise DareApiError(
-                message=f"Unable to connect to DARE backend: {str(e)}"
+                message=f"Unable to connect to DARE backend: {type(e).__name__}"
             )
 
     def check_access_code_exists(self, access_code: str) -> Dict[str, Any]:
@@ -232,19 +232,18 @@ class DareAuthClient(BaseDareApiClient):
             'access_code': access_code
         }
         
-        logger.info(f"Checking DARE access code: {access_code}")
+        logger.info("Checking an access code with DARE")
         logger.info(f"DARE backend URL: {url}")
         
         try:
             response = requests.post(url, json=check_data, headers=headers, timeout=10)
             
             logger.info(f"Access code check response status: {response.status_code}")
-            logger.info(f"Access code check response: {response.text}")
             
             if response.status_code == 200:
                 try:
                     check_response = response.json()
-                    logger.info(f"DARE access code check successful for: {access_code}")
+                    logger.info("DARE access code check successful")
                     return check_response
                 except ValueError as e:
                     logger.error(f"Failed to parse access code check response: {e}")
@@ -254,7 +253,7 @@ class DareAuthClient(BaseDareApiClient):
                     )
             else:
                 # Access code doesn't exist or error occurred
-                logger.warning(f"DARE access code check failed for: {access_code}")
+                logger.warning("DARE access code check failed")
                 return {
                     'exists': False,
                     'defaultRole': None,
@@ -263,13 +262,13 @@ class DareAuthClient(BaseDareApiClient):
                 }
                 
         except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE backend for access code check: {str(e)}")
+            logger.error(f"Error connecting to DARE backend for access code check: {type(e).__name__}")
             # Return False for exists so registration can continue with SocraticBots-only access
             return {
                 'exists': False,
                 'defaultRole': None,
                 'availableSlots': 0,
-                'message': f"Unable to connect to DARE backend: {str(e)}"
+                'message': f"Unable to connect to DARE backend: {type(e).__name__}"
             }
 
     def provision_voice_access_code(
@@ -290,13 +289,11 @@ class DareAuthClient(BaseDareApiClient):
             DareApiError: when DARE is unreachable, the key is not configured,
             or DARE answers with an unexpected status.
         """
-        internal_key = getattr(settings, 'DARE_INTERNAL_KEY', '')
-        if not internal_key:
+        if not settings.DARE_INTERNAL_KEY:
             raise DareApiError(message="DARE_INTERNAL_KEY is not configured")
 
         url = f"{self.base_url}/users/api/internal/voice-access-codes/"
         headers = self._get_headers()
-        headers['X-Internal-Key'] = internal_key
         payload = {'access_code': access_code, 'action': action}
         if action == 'ensure':
             payload['activate'] = activate
@@ -304,8 +301,8 @@ class DareAuthClient(BaseDareApiClient):
         try:
             response = requests.post(url, json=payload, headers=headers, timeout=10)
         except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE for voice access code provisioning: {e}")
-            raise DareApiError(message=f"Unable to connect to DARE backend: {e}")
+            logger.error(f"Error connecting to DARE for voice access code provisioning: {type(e).__name__}")
+            raise DareApiError(message=f"Unable to connect to DARE backend: {type(e).__name__}")
 
         if response.status_code == 200:
             return response.json()
@@ -328,7 +325,7 @@ class DareAuthClient(BaseDareApiClient):
         max_capacity: int = 9999,
         default_role: str = "SB_USER",
         action: str = "sync",
-    ) -> Dict[str, Any]:
+    ) -> None:
         """
         Sync a subscription code from Socratic Bots to DARE as an AccessCodeGroup.
 
@@ -339,47 +336,42 @@ class DareAuthClient(BaseDareApiClient):
             default_role: Role assigned to users who register with this code
             action: "sync" to create/update, "delete" to deactivate
 
-        Returns:
-            Response dict with success status and details
+        Raises:
+            DareApiError: If DARE did not make the change
         """
+        # Map 0 (unlimited) to a large number for DARE
+        if max_capacity <= 0:
+            max_capacity = 9999
+
+        logger.info(f"Syncing access code to DARE: action={action}")
         try:
-            url = f"{self.base_url}/users/api/internal/sync-access-code/"
-            headers = self._get_headers(user_token)
+            response = requests.post(
+                f"{self.base_url}/users/api/internal/sync-access-code/",
+                json={
+                    'access_code': access_code,
+                    'max_capacity': max_capacity,
+                    'default_role': default_role,
+                    'action': action,
+                },
+                headers=self._get_headers(user_token),
+                timeout=10,
+            )
+        except requests.RequestException as error:
+            logger.error(f"Error connecting to DARE for access code sync: {type(error).__name__}")
+            raise DareApiError(
+                "DARE could not be reached, so the code was not changed. Please try again.",
+                status_code=503,
+            ) from error
 
-            # Map 0 (unlimited) to a large number for DARE
-            if max_capacity <= 0:
-                max_capacity = 9999
-
-            payload = {
-                'access_code': access_code,
-                'max_capacity': max_capacity,
-                'default_role': default_role,
-                'action': action,
-            }
-
-            logger.info(f"Syncing access code to DARE: code={access_code}, action={action}")
-            response = requests.post(url, json=payload, headers=headers, timeout=10)
-
-            if response.status_code == 200:
-                data = response.json()
-                logger.info(f"DARE access code sync successful: {data}")
-                return data
-            else:
-                logger.error(
-                    f"DARE access code sync failed: status={response.status_code}, "
-                    f"body={response.text}"
-                )
-                return {
-                    'success': False,
-                    'message': f"DARE sync failed with status {response.status_code}"
-                }
-
-        except requests.RequestException as e:
-            logger.error(f"Error connecting to DARE for access code sync: {str(e)}")
-            return {
-                'success': False,
-                'message': f"Unable to connect to DARE backend: {str(e)}"
-            }
+        if response.status_code == 409:
+            raise DareApiError("This code is already in use. Choose another one.", status_code=409)
+        if response.status_code != 200:
+            logger.error(f"DARE access code sync failed: status={response.status_code}")
+            raise DareApiError(
+                "DARE did not accept the change, so the code was not changed. Please try again.",
+                status_code=502,
+            )
+        logger.info("DARE access code sync successful")
 
     def _session_from(self, response: requests.Response) -> Dict[str, Any]:
         """DARE's 200 with a checked ``access``, and ``refresh`` when it sent one."""

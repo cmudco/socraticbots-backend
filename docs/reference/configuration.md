@@ -21,7 +21,7 @@ set in the environment win over the file.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DJANGO_SECRET_KEY` | `django-insecure-default-key`; **Required** in production | Django's signing key. `SECRET_KEY` is read as a fallback. Never use the default outside local development. |
+| `DJANGO_SECRET_KEY` | **Required** unless `DEBUG=True` | Django's signing key. `SECRET_KEY` is read as a fallback. With `DEBUG=False` the backend doesn't start while it is empty or still `change-me`. |
 | `DEBUG` | `False` | `True` enables debug pages and media serving, and turns off secure-only cookies. Only the exact string `True` counts. |
 | `ALLOWED_HOSTS` | empty; **Required** in production | Comma-separated hostnames added to the built-in list (`localhost`, `127.0.0.1`). |
 | `CORS_ALLOWED_ORIGINS` | empty; **Required** in production | Comma-separated origins (e.g. `https://bots.example.org`) added to the built-in list, which allows `http://localhost:5173` and `:5174`. |
@@ -93,8 +93,9 @@ Inside Compose, `DB_HOST` is always `db`, and `DB_NAME` and `DB_USER` default to
 
 These are not configurable through the environment.
 
-- **Throttling:** anonymous clients get 100 requests a day, signed-in users 1000 a day, and
-  authentication endpoints 5 a minute.
+- **Throttling:** signed-in users get 1200 requests a minute. Limits for anonymous clients are per
+  network address: 120 a minute for public tutors, 120 for signing in, 120 for signing up, 1200 for
+  renewing a session, 300 for signing out, and 100 a day for most others.
 - **JSON casing:** requests and responses use camelCase; Python code uses snake_case.
 - **Static files:** collected to `staticfiles/` and served by WhiteNoise.
 - **Uploaded media:** stored in `backend/mediafiles/`.

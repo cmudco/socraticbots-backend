@@ -79,7 +79,7 @@ class BrowserDiagnosticsTests(APITestCase):
     def test_requires_agent_access_and_authentication(self):
         stranger = get_user_model().objects.create_user(email='stranger@example.test', name='Stranger')
         self.client.force_authenticate(stranger)
-        self.post(expected=403)
+        self.post(expected=404)
         self.client.force_authenticate(None)
         self.assertIn(self.client.post(self.url, self.payload, format='json').status_code, [401, 403])
         self.assertFalse(VoiceBrowserDiagnostic.objects.exists())

@@ -151,7 +151,7 @@ def authenticate_with_dare(request):
                     if sb_user.external_user_id != dare_user_id:
                         sb_user.external_user_id = dare_user_id
                         sb_user.save(update_fields=['external_user_id'])
-                        logger.info(f"Synced DARE user ID {dare_user_id} to SocraticBots user {dare_user_email}")
+                        logger.info(f"Synced DARE user ID {dare_user_id} to SocraticBots user {sb_user.id}")
                 except User.DoesNotExist:
                     # Create the user if not found
                     sb_user = User.objects.create_user(
@@ -161,7 +161,7 @@ def authenticate_with_dare(request):
                     )
                     sb_user.set_unusable_password()
                     sb_user.save()
-                    logger.info(f"Created SocraticBots user {dare_user_email} from DARE login (ID {dare_user_id})")
+                    logger.info(f"Created SocraticBots user {sb_user.id} from DARE login (ID {dare_user_id})")
 
             refresh = login_response.pop('refresh')
             response = Response(login_response, status=status.HTTP_200_OK)
@@ -233,7 +233,7 @@ def user_info(request):
         try:
             dare_user_info = auth_client.get_user_info(token)
             user._cached_role = dare_user_info.get('platformRole', 'USER')
-            logger.info(f"Fetched DARE platformRole for user {user.email}: {user._cached_role}")
+            logger.info(f"Fetched DARE platformRole for user {user.id}: {user._cached_role}")
         except DareApiError as e:
             logger.warning(f"Could not fetch DARE user info, using default role: {e}")
             user._cached_role = 'USER'
@@ -450,10 +450,10 @@ def internal_delete_user(request):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    email = user.email
+    user_id = user.id
     user.delete()
     logger.info(
         'Deleted Socratic Bots account %s (DARE user %s) via internal expunge',
-        email, dare_user_id,
+        user_id, dare_user_id,
     )
     return Response({'detail': 'Socratic Bots account deleted'})

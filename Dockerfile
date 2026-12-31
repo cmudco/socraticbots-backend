@@ -44,7 +44,8 @@ WORKDIR /app
 COPY --chown=socraticbots:socraticbots . .
 
 # WhiteNoise serves these from the image, so they never go stale in a volume.
-RUN python backend/manage.py collectstatic --noinput \
+# The key is for this step only; the container needs its own to start.
+RUN DJANGO_SECRET_KEY=image-build python backend/manage.py collectstatic --noinput \
     && chmod +x docker/entrypoint.sh
 
 USER socraticbots

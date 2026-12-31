@@ -2,6 +2,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
+from .chat_settings import bot_chat_settings
 from .models import Bot, BotGroup
 
 
@@ -30,10 +31,10 @@ class HistoryLimitAPITests(APITestCase):
             self.url, {'chatHistoryLimit': 40, 'trackingHistoryLimit': 120}, format='json'
         )
         self.assertEqual(response.status_code, 200, response.data)
-        self.client.force_authenticate(None)
-        public = self.client.get(f'/api/conversations/public/bots/{self.bot.pk}/info/').json()
-        self.assertEqual(public['chatHistoryLimit'], 40)
-        self.assertEqual(public['trackingHistoryLimit'], 120)
+        self.bot.refresh_from_db()
+        settings = bot_chat_settings(self.bot)
+        self.assertEqual(settings['socratic_history_limit'], 40)
+        self.assertEqual(settings['tracking_history_limit'], 120)
 
     def test_negative_windows_are_rejected(self):
         response = self.client.patch(self.url, {'chatHistoryLimit': -1}, format='json')

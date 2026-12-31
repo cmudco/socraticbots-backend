@@ -1,11 +1,35 @@
 # bots/serializers.py
 from rest_framework import serializers
-from django.db import models
+from .chat_settings import is_progress_tracked
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from access_codes.models import SubscriptionCodeAcceptance
+from common.permissions import CanManageBot
 
 
-class BotGroupSerializer(serializers.ModelSerializer):
+class ManagedAccessCodeSerializer(serializers.ModelSerializer):
+    """Base for bots and bot groups: only those who manage one see its access code."""
+    access_code = serializers.SerializerMethodField()
+
+    def _can_manage(self, obj):
+        return CanManageBot().has_object_permission(self.context['request'], None, obj)
+
+    def get_access_code(self, obj):
+        """Get the access code for this bot or bot group, if any"""
+        if not self._can_manage(obj):
+            return None
+        access_code = obj.subscription_codes.filter(code__isnull=False).first()
+        if access_code is None:
+            return None
+        return {
+            'code': access_code.code,
+            'limit': access_code.limit,
+            'used': access_code.acceptances.count(),
+            'created_at': access_code.created_at,
+            'created_by': access_code.created_by.email,
+        }
+
+
+class BotGroupSerializer(ManagedAccessCodeSerializer):
     """
     Serializer for BotGroup (formerly Book)
     """
@@ -16,8 +40,6 @@ class BotGroupSerializer(serializers.ModelSerializer):
     owner_dare_id = serializers.IntegerField(source='owner.external_user_id', read_only=True)
     # Whether current user has redeemed access (group or any bot in group)
     redeemed = serializers.SerializerMethodField()
-    # Access code for the bot group
-    access_code = serializers.SerializerMethodField()
 
     class Meta:
         model = BotGroup
@@ -25,28 +47,11 @@ class BotGroupSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_bots_count(self, obj):
-        return obj.bots.count()
+        return obj.bots.visible_to(self.context['request'].user).count()
 
     def create(self, validated_data):
         validated_data['owner'] = self.context['request'].user
         return super().create(validated_data)
-
-    def get_access_code(self, obj):
-        """Get the access code for this bot group, if any"""
-        try:
-            access_code_obj = obj.subscription_codes.first()
-            if access_code_obj:
-                used_count = SubscriptionCodeAcceptance.objects.filter(subscription_code=access_code_obj).count()
-                return {
-                    'code': access_code_obj.code,
-                    'limit': access_code_obj.limit,
-                    'used': used_count,
-                    'created_at': access_code_obj.created_at,
-                    'created_by': access_code_obj.created_by.email if access_code_obj.created_by else None
-                }
-            return None
-        except AttributeError:
-            return None
 
     def get_redeemed(self, obj):
         try:
@@ -120,7 +125,22 @@ class BotQuickPromptSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class BotSerializer(serializers.ModelSerializer):
+class UniqueBotTitleMixin:
+    """For every serializer that saves a bot: a creator's titles are unique within a group."""
+
+    def validate_title(self, title: str) -> str:
+        bot = self.instance or Bot(
+            bot_group_id=self.context['bot_group_id'], user=self.context['request'].user
+        )
+        same_title = Bot.objects.filter(bot_group=bot.bot_group_id, user=bot.user_id, title=title)
+        if same_title.exclude(pk=bot.pk).exists():
+            raise serializers.ValidationError(
+                'You already have a bot with this title in this group. Choose another one.'
+            )
+        return title
+
+
+class BotSerializer(UniqueBotTitleMixin, ManagedAccessCodeSerializer):
     """
     Serializer for Bot (formerly Chapter)
     """
@@ -129,7 +149,6 @@ class BotSerializer(serializers.ModelSerializer):
     theme = BotThemeSerializer(read_only=True)
     quick_prompts = BotQuickPromptSerializer(many=True, read_only=True)
     files_count = serializers.SerializerMethodField()
-    access_code = serializers.SerializerMethodField()
     # Expose creator id (user id) so frontend can restrict actions
     created_by_id = serializers.IntegerField(source='user.id', read_only=True)
     # Expose creator's DARE user ID for file_owner_id in chat requests
@@ -193,9 +212,11 @@ class BotSerializer(serializers.ModelSerializer):
                 )
             })
 
-        if 'budget' in attrs and attrs['budget'] is not None and attrs['budget'] < budget_used:
+        # The last reply can take the spend just past the budget; other edits must still save.
+        is_new_budget = budget != getattr(instance, 'budget', None)
+        if is_new_budget and budget is not None and budget < budget_used:
             raise serializers.ValidationError({
-                'budget': f'Cannot lower budget below current usage (${budget_used} already spent).'
+                'budget': f'Cannot lower budget below current usage (${budget_used:.2f} already spent).'
             })
 
         return attrs
@@ -203,23 +224,6 @@ class BotSerializer(serializers.ModelSerializer):
     def get_files_count(self, obj):
         return len(obj.dare_file_ids) if obj.dare_file_ids else 0
     
-    def get_access_code(self, obj):
-        """Get the access code for this bot, if any"""
-        try:
-            access_code_obj = obj.subscription_codes.first()
-            if access_code_obj:
-                used_count = SubscriptionCodeAcceptance.objects.filter(subscription_code=access_code_obj).count()
-                return {
-                    'code': access_code_obj.code,
-                    'limit': access_code_obj.limit,
-                    'used': used_count,
-                    'created_at': access_code_obj.created_at,
-                    'created_by': access_code_obj.created_by.email if access_code_obj.created_by else None
-                }
-            return None
-        except AttributeError:
-            return None
-
     def get_redeemed(self, obj):
         """Return True if the current user has redeemed an access code that grants access to this bot."""
         try:
@@ -256,34 +260,47 @@ class BotDetailSerializer(BotSerializer):
         fields = BotSerializer.Meta.fields + ['bot_group']
 
 
+class PublicBotSerializer(serializers.ModelSerializer):
+    """What the public chat page shows a signed-out visitor."""
+    theme = BotThemeSerializer(read_only=True)
+    quick_prompts = BotQuickPromptSerializer(many=True, read_only=True)
+    greeting = serializers.CharField(source='prompts.greeting', default='')
+    is_progress_tracked = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Bot
+        fields = [
+            'id', 'title', 'subject', 'topic', 'theme', 'greeting', 'quick_prompts',
+            'is_progress_tracked',
+        ]
+
+    def get_is_progress_tracked(self, obj: Bot) -> bool:
+        return is_progress_tracked(obj)
+
+
 class BotGroupDetailSerializer(BotGroupSerializer):
     """
     Detailed serializer for BotGroup with bots
     """
     bots = serializers.SerializerMethodField()
-    collaborators = serializers.StringRelatedField(many=True, read_only=True)
+    collaborators = serializers.SerializerMethodField()
     
     class Meta(BotGroupSerializer.Meta):
         fields = BotGroupSerializer.Meta.fields + ['bots', 'collaborators']
     
+    def get_collaborators(self, obj):
+        """Collaborators' emails for those who manage the group, names for everyone else"""
+        field = 'email' if self._can_manage(obj) else 'name'
+        return [getattr(user, field) for user in obj.collaborators.all()]
+
     def get_bots(self, obj):
         """Get only bots the user has access to"""
         user = self.context['request'].user
-        
-        # Filter bots based on user access
-        accessible_bots = obj.bots.filter(
-            models.Q(bot_group__subscription_codes__acceptances__user=user) |  # Group access
-            models.Q(subscription_codes__acceptances__user=user) |  # Individual bot access
-            models.Q(user=user) |  # Bot creator
-            models.Q(bot_group__owner=user) |  # Bot group owner
-            models.Q(bot_group__collaborators=user)  # Bot group collaborator
-        ).distinct()
-        
-        return BotSerializer(accessible_bots, many=True, context=self.context).data
+        return BotSerializer(obj.bots.visible_to(user), many=True, context=self.context).data
 
 
 # Simplified serializers for quick operations
-class BotCreateSerializer(serializers.ModelSerializer):
+class BotCreateSerializer(UniqueBotTitleMixin, serializers.ModelSerializer):
     """
     Simplified serializer for bot creation
     """

@@ -10,7 +10,7 @@ from voice.access_codes import (
     VoiceAccessCodeError,
     ensure_signup_code_in_dare,
     grant_voice_access,
-    resolve_voice_signup_code,
+    resolve_voice_access_code,
 )
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 
@@ -75,9 +75,7 @@ class RedeemSubscriptionCodeSerializer(serializers.Serializer):
             if SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code, user=user).exists():
                 raise serializers.ValidationError("You have already redeemed this access code")
 
-            # Enforce limit for subscription codes (0 means no redemptions allowed)
-            used = SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code).count()
-            if used >= subscription_code.limit:
+            if not subscription_code.has_room:
                 raise serializers.ValidationError("This access code has reached its redemption limit")
 
             # If professor already owns or collaborates on the target, do not allow redemption
@@ -189,7 +187,7 @@ class RegistrationSerializer(serializers.Serializer):
         # they would demand different roles, so the collision is refused outright.
         board_code = SubscriptionCode.objects.filter(code=value).first()
         try:
-            voice_match = resolve_voice_signup_code(value)
+            voice_match = resolve_voice_access_code(value)
         except VoiceAccessCodeError as exc:
             raise serializers.ValidationError(str(exc))
         if board_code and voice_match:
@@ -209,7 +207,6 @@ class RegistrationSerializer(serializers.Serializer):
         # NOTE: DARE uses djangorestframework-camelcase, so keys come back as camelCase
         try:
             dare_check = auth_client.check_access_code_exists(value)
-            logger.info(f"DARE access code check result: {dare_check}")
 
             if dare_check.get('exists') is True:
                 # Handle both camelCase (from DARE) and snake_case (fallback)
@@ -228,14 +225,14 @@ class RegistrationSerializer(serializers.Serializer):
                 # Check if code is actually available (not expired, not at limit)
                 if isinstance(available_slots, int) and available_slots > 0:
                     self._dare_access_code = value
-                    logger.info(f"DARE access code VALID: {value}, role: {default_role}, slots: {available_slots}")
+                    logger.info(f"DARE access code VALID, role: {default_role}, slots: {available_slots}")
                 else:
                     # DARE code exists but is not available
                     error_msg = dare_check.get('message', 'Access code is not available')
-                    logger.warning(f"DARE access code {value} exists but NOT available (slots={available_slots}): {error_msg}")
+                    logger.warning(f"DARE access code exists but NOT available (slots={available_slots}): {error_msg}")
                     raise serializers.ValidationError(error_msg)
             else:
-                logger.info(f"DARE access code {value} does not exist (exists={dare_check.get('exists')})")
+                logger.info(f"DARE access code does not exist (exists={dare_check.get('exists')})")
         except serializers.ValidationError:
             raise  # Re-raise validation errors
         except Exception as e:
@@ -251,14 +248,13 @@ class RegistrationSerializer(serializers.Serializer):
         try:
             subscription_code = SubscriptionCode.objects.get(code=value)
             # Only subscribe if there's capacity (soft check - don't fail if at limit)
-            used = SubscriptionCodeAcceptance.objects.filter(subscription_code=subscription_code).count()
-            if used < subscription_code.limit:
+            if subscription_code.has_room:
                 self._subscription_code = subscription_code
-                logger.info(f"Found matching SB subscription code: {value} - will auto-subscribe")
+                logger.info("Found matching SB subscription code - will auto-subscribe")
             else:
-                logger.info(f"SB subscription code {value} exists but at limit - skipping auto-subscribe")
+                logger.info("SB subscription code exists but at limit - skipping auto-subscribe")
         except SubscriptionCode.DoesNotExist:
-            logger.info(f"No matching SB subscription code for {value} - that's fine")
+            logger.info("No matching SB subscription code - that's fine")
 
         return value
 
@@ -374,7 +370,7 @@ class RegistrationSerializer(serializers.Serializer):
         # DARE lower-cases the email; the login sync looks the local user up by
         # that form, so create it the same way to avoid a second local account.
         email = validated_data['email'].lower()
-        local_user = CustomUser.objects.filter(email__iexact=email).first()
+        local_user = CustomUser.objects.find_by_email(email)
         if local_user is None:
             local_user = CustomUser.objects.create_user(
                 email=email,

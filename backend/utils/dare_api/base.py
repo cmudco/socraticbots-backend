@@ -24,7 +24,10 @@ class BaseDareApiClient:
     """
     Base client for DARE API communication with shared functionality
     """
-    
+
+    # Seconds to wait for DARE before giving the worker back.
+    REQUEST_TIMEOUT = 30
+
     def __init__(self):
         self.base_url = getattr(settings, 'DARE_BACKEND_URL')
         self.socratic_backend_url = getattr(settings, 'SOCRATIC_BOTS_BACKEND_URL')
@@ -35,6 +38,7 @@ class BaseDareApiClient:
             'Content-Type': 'application/json',
             'Origin': self.socratic_backend_url,
             'Referer': self.socratic_backend_url,
+            'X-Internal-Key': settings.DARE_INTERNAL_KEY,
         }
         
         if user_token:
@@ -81,8 +85,7 @@ class BaseDareApiClient:
                 return str(dare_error)
                 
         except (ValueError, TypeError):
-            # If response is not JSON, return the raw text
-            return f"DARE API failed: {response.text}"
+            return f"DARE API failed with status {response.status_code}"
     
     def _clean_field_name(self, field: str) -> str:
         """Convert API field names to user-friendly names"""

@@ -44,7 +44,7 @@ class ChatHandoverAccessTests(APITestCase):
         )
         self.detail = f"/api/bot-groups/{self.group.pk}/bots/{self.bot.pk}/"
 
-    @patch("access_codes.views.auth_client.sync_access_code_to_dare", return_value={})
+    @patch("access_codes.services.auth_client.sync_access_code_to_dare", return_value={})
     def test_generated_code_unlocks_bot_for_subscriber_and_enforces_limit(self, sync):
         self.client.force_authenticate(self.owner)
         response = self.client.post(self.generate, {"limit": 1}, format="json")

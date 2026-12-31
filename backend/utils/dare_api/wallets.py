@@ -50,8 +50,8 @@ class DareWalletsClient(BaseDareApiClient):
                 timeout=self.REQUEST_TIMEOUT,
             )
         except requests.RequestException as exc:
-            logger.error('DARE wallet %s %s failed: %s', method, path, exc)
-            raise DareApiError(f"Unable to reach DARE backend: {exc}")
+            logger.error('DARE wallet %s %s failed: %s', method, path, type(exc).__name__)
+            raise DareApiError(f"Unable to reach DARE backend: {type(exc).__name__}")
 
         if response.status_code == drf_status.HTTP_204_NO_CONTENT:
             return {}

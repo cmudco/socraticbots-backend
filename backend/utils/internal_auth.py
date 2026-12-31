@@ -1,9 +1,8 @@
 """
 Shared X-Internal-Key validator for service-to-service endpoints.
 
-Used by internal endpoints that DARE calls back into Socratic Bots (e.g.
-``update_bot_budget``) to confirm the caller is the trusted DARE backend.
-The same key is configured on both sides via ``DARE_INTERNAL_KEY`` env.
+Used by the endpoints that DARE and the voice runtime call, to confirm the caller
+is one of our own services. All sides share the key through ``DARE_INTERNAL_KEY``.
 
 Usage::
 
@@ -17,22 +16,28 @@ Usage::
 from functools import wraps
 
 from django.conf import settings
+from django.utils.crypto import constant_time_compare
 from rest_framework import status
 from rest_framework.response import Response
 
 
 def require_internal_key(view_func):
-    """Reject requests missing or mismatching the X-Internal-Key header."""
+    """Reject requests without our key, and every request while none is configured.
+
+    Our own services are not visitors, so this also lifts the per-address limit.
+    Place it below ``@api_view``, which reads ``throttle_classes`` off the view.
+    """
 
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
+        expected = settings.DARE_INTERNAL_KEY
         provided = request.headers.get('X-Internal-Key', '')
-        expected = getattr(settings, 'DARE_INTERNAL_KEY', '')
-        if not expected or provided != expected:
+        if not expected or not constant_time_compare(provided, expected):
             return Response(
                 {'error': 'unauthorized', 'message': 'Invalid or missing X-Internal-Key'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
         return view_func(request, *args, **kwargs)
 
+    _wrapped.throttle_classes = []
     return _wrapped

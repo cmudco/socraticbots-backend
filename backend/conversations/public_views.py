@@ -6,10 +6,11 @@ No authentication required.
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from django.shortcuts import get_object_or_404
 
 from bots.models import Bot
-from bots.serializers import BotDetailSerializer
+from bots.serializers import PublicBotSerializer
 from utils.dare_api.conversations import get_conversations_client
 from utils.dare_api.base import DareApiError
 
@@ -18,19 +19,24 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# A class can share one address, and every page load makes two requests.
+class PublicBotThrottle(AnonRateThrottle):
+    scope = 'public_bot'
+
+
 class PublicBotViewSet(viewsets.ViewSet):
     """
     ViewSet for public bot operations (no authentication required)
     """
     permission_classes = []  # No authentication required
     authentication_classes = []  # No authentication required
+    throttle_classes = [PublicBotThrottle]
 
     @action(detail=True, methods=['get'], url_path='info')
     def get_info(self, request, pk=None):
         """
-        Get complete public bot information (no authentication required).
-        Returns full bot details including model preferences, prompts, files, etc.
-        Same data structure as authenticated bot endpoint.
+        Get public bot information (no authentication required).
+        Returns only what the public chat page shows.
         """
         try:
             bot = get_object_or_404(Bot, id=pk)
@@ -40,8 +46,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     'error': 'This bot is not publicly available'
                 }, status=status.HTTP_403_FORBIDDEN)
 
-            # Use the same detailed serializer as authenticated endpoint
-            serializer = BotDetailSerializer(bot)
+            serializer = PublicBotSerializer(bot)
             return Response(serializer.data)
 
         except Bot.DoesNotExist:
@@ -110,8 +115,6 @@ class PublicBotViewSet(viewsets.ViewSet):
                         'This bot has reached its usage cap. Please try again '
                         'later or contact the creator.'
                     ),
-                    'budgetUsed': str(bot.budget_used),
-                    'budget': str(bot.budget),
                 }, status=status.HTTP_402_PAYMENT_REQUIRED)
 
             # For public bots, we need to use a system token or create temp token
@@ -130,7 +133,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     conversation = conversations[0]
                     conversation_id = conversation.get('conversationId')
 
-                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk} and session {session_id}")
+                    logger.info(f"Found existing public conversation {conversation_id} for bot {pk}")
 
                     return Response({
                         'dareConversationId': conversation_id,
@@ -139,7 +142,7 @@ class PublicBotViewSet(viewsets.ViewSet):
                     })
                 else:
                     # No existing conversation, create new one
-                    logger.info(f"Creating new public conversation for bot {pk} and session {session_id}")
+                    logger.info(f"Creating new public conversation for bot {pk}")
 
                     try:
                         # Create conversation in DARE with bot_id and session_id

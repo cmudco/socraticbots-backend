@@ -57,7 +57,6 @@ class DareFilesClient(BaseDareApiClient):
             # Add corresponding name
             file_name_to_use = names[i] if names and i < len(names) else file_obj.name
             files_data.append(('names', (None, file_name_to_use)))
-            logger.debug(f"File {i}: using name '{file_name_to_use}' (original: '{file_obj.name}')")
         
         # Add other form fields
         data = {}
@@ -82,7 +81,6 @@ class DareFilesClient(BaseDareApiClient):
             )
             
             logger.info(f"File upload response status: {response.status_code}")
-            logger.debug(f"File upload response content: {response.text}")
             
             if response.status_code in [200, 201]:
                 return response.json()
@@ -95,9 +93,9 @@ class DareFilesClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error uploading files to DARE backend: {str(e)}")
+            logger.error(f"Error uploading files to DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to upload files: {str(e)}"
+                message=f"Failed to upload files: {type(e).__name__}"
             )
 
     def get_file_statuses(self, file_ids: List[int], user_token: str) -> List[Dict[str, Any]]:
@@ -126,7 +124,7 @@ class DareFilesClient(BaseDareApiClient):
                 return []
                 
         except requests.RequestException as e:
-            logger.error(f"Error getting file statuses from DARE backend: {str(e)}")
+            logger.error(f"Error getting file statuses from DARE backend: {type(e).__name__}")
             return []
 
     def get_user_files(self, user_token: str, filters: Dict[str, Any] = None) -> List[Dict[str, Any]]:
@@ -155,7 +153,7 @@ class DareFilesClient(BaseDareApiClient):
                 return []
                 
         except requests.RequestException as e:
-            logger.error(f"Error getting user files from DARE backend: {str(e)}")
+            logger.error(f"Error getting user files from DARE backend: {type(e).__name__}")
             return []
 
     def get_file_by_id(self, file_id: int, user_token: str) -> Dict[str, Any]:
@@ -193,9 +191,9 @@ class DareFilesClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error getting file from DARE backend: {str(e)}")
+            logger.error(f"Error getting file from DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to retrieve file: {str(e)}"
+                message=f"Failed to retrieve file: {type(e).__name__}"
             )
 
     def delete_files(self, file_ids: List[int], user_token: str) -> Dict[str, Any]:
@@ -227,9 +225,9 @@ class DareFilesClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error deleting files from DARE backend: {str(e)}")
+            logger.error(f"Error deleting files from DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to delete files: {str(e)}"
+                message=f"Failed to delete files: {type(e).__name__}"
             )
 
     def get_file_content(self, file_id: int, user_token: str) -> requests.Response:
@@ -266,9 +264,9 @@ class DareFilesClient(BaseDareApiClient):
             return response
                 
         except requests.RequestException as e:
-            logger.error(f"Error getting file content from DARE backend: {str(e)}")
+            logger.error(f"Error getting file content from DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to retrieve file content: {str(e)}"
+                message=f"Failed to retrieve file content: {type(e).__name__}"
             )
 
     def create_folder(self, name: str, user_token: str) -> Dict[str, Any]:
@@ -303,9 +301,9 @@ class DareFilesClient(BaseDareApiClient):
                 )
                 
         except requests.RequestException as e:
-            logger.error(f"Error creating folder in DARE backend: {str(e)}")
+            logger.error(f"Error creating folder in DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to create folder: {str(e)}"
+                message=f"Failed to create folder: {type(e).__name__}"
             )
 
     def get_folders(self, user_token: str) -> List[Dict[str, Any]]:
@@ -331,7 +329,7 @@ class DareFilesClient(BaseDareApiClient):
                 return []
                 
         except requests.RequestException as e:
-            logger.error(f"Error getting folders from DARE backend: {str(e)}")
+            logger.error(f"Error getting folders from DARE backend: {type(e).__name__}")
             return []
 
     def move_files_to_folder(self, file_ids: List[int], folder_id: int, user_token: str) -> Dict[str, Any]:
@@ -367,9 +365,9 @@ class DareFilesClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            logger.error(f"Error moving files in DARE backend: {str(e)}")
+            logger.error(f"Error moving files in DARE backend: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to move files: {str(e)}"
+                message=f"Failed to move files: {type(e).__name__}"
             )
 
     # ========================================================================
@@ -425,7 +423,7 @@ class DareFilesClient(BaseDareApiClient):
         if tag_labels:
             data['tag_labels'] = json.dumps(tag_labels)
 
-        logger.info(f"Internal file upload: {filename} for user {user_id}")
+        logger.info(f"Internal file upload for user {user_id}")
 
         try:
             response = requests.post(
@@ -448,7 +446,7 @@ class DareFilesClient(BaseDareApiClient):
                 )
 
         except requests.RequestException as e:
-            logger.error(f"Internal file upload error: {str(e)}")
+            logger.error(f"Internal file upload error: {type(e).__name__}")
             raise DareApiError(
-                message=f"Failed to upload file internally: {str(e)}"
+                message=f"Failed to upload file internally: {type(e).__name__}"
             )
