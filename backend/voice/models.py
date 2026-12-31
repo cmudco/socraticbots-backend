@@ -10,7 +10,7 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from voice.constants import (
     VoiceAgentStatus, ConversationStatus,
     VoiceTeamRole, VoiceAgentRole, VoiceProvider,
-    VoiceEagerness, VoiceTurnMode, DEFAULT_TEMPERATURE, DEFAULT_MAX_DURATION,
+    VoiceEagerness, VoiceTurnMode, VoiceSttProvider, VoiceRuntime, DEFAULT_TEMPERATURE, DEFAULT_MAX_DURATION,
     DEFAULT_VOICE_TURN_TIMEOUT_SECS,
 )
 
@@ -134,6 +134,18 @@ class VoiceAgent(models.Model):
         choices=VoiceTurnMode.choices,
         default=VoiceTurnMode.AUTO,
         help_text="How the student hands the turn back to the agent"
+    )
+    voice_stt_provider = models.CharField(
+        max_length=20,
+        choices=VoiceSttProvider.choices,
+        default=VoiceSttProvider.MISTRAL,
+        help_text="Speech-to-text engine that transcribes the student"
+    )
+    voice_runtime = models.CharField(
+        max_length=20,
+        choices=VoiceRuntime.choices,
+        default=VoiceRuntime.PIPELINE,
+        help_text="Separate speech-to-text, brain and voice, or one Gemini Live model"
     )
     voice_turn_timeout_secs = models.PositiveIntegerField(
         default=DEFAULT_VOICE_TURN_TIMEOUT_SECS,
@@ -364,6 +376,13 @@ class VoiceConversation(models.Model):
         null=True,
         blank=True,
         help_text="Total duration in seconds"
+    )
+    cost_usd = models.DecimalField(
+        max_digits=10,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        help_text="Provider cost reported by the voice runtime; charged to the agent owner in DARE"
     )
 
     # Status

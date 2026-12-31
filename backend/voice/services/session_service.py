@@ -25,7 +25,7 @@ from voice.constants import (
     VoiceAgentStatus,
     VoiceProvider,
 )
-from voice.dtos import MistralConversationEndedPayload, VoiceSessionStartResponse
+from voice.dtos import MistralConversationEndedPayload, SessionCost, VoiceSessionStartResponse
 from voice.models import VoiceAgent, VoiceAgentAccess, VoiceConversation
 from voice.services.elevenlabs_service import ElevenLabsService
 from voice.services.providers import get_voice_provider
@@ -156,6 +156,9 @@ class VoiceSessionService:
         conversation.duration_seconds = payload.duration_seconds or int(
             (conversation.ended_at - conversation.started_at).total_seconds()
         )
+        cost = SessionCost.from_runtime(payload.metrics.get("cost"))
+        if cost:
+            conversation.cost_usd = cost.total_usd
         conversation.compliance_receipt = {
             **receipt,
             "conversationId": payload.session_id,
