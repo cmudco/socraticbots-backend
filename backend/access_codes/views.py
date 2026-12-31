@@ -2,22 +2,27 @@ from django.shortcuts import render, get_object_or_404
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
-from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.decorators import api_view, permission_classes, authentication_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from .models import SubscriptionCode, SubscriptionCodeAcceptance
 from .serializers import RegistrationSerializer, RegistrationSuccessSerializer, SubscriptionCodeSerializer, RedeemSubscriptionCodeSerializer, RedeemSuccessSerializer
 from .services import delete_code, set_code
 from users.authentication import JWTAuthentication
 from bots.models import Bot, BotGroup
-from voice.access_codes import live_agents_for_code
 import string
 import random
 
-# Create your views here.
+# A class signs up together from one address, and failed tries count too.
+class SignUpThrottle(AnonRateThrottle):
+    scope = 'sign_up'
+
 
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([SignUpThrottle])
 def register_user(request):
     """
     Register a new user in SocraticBots with access code validation.
@@ -175,20 +180,7 @@ def generate_bot_access_code(request, bot_group_id, bot_id):
             except (TypeError, ValueError):
                 limit_value = None
         
-        if custom_code:
-            # Check if custom code already exists (as a bot code or a live voice assignment code)
-            if (
-                SubscriptionCode.objects.filter(code=custom_code).exclude(bot=bot).exists()
-                or live_agents_for_code(custom_code).exists()
-            ):
-                return Response(
-                    {'error': 'This access code is already in use'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            code = custom_code
-        else:
-            # Generate unique code
-            code = generate_unique_code()
+        code = custom_code or generate_unique_code()
 
         user_token = request.META.get('HTTP_AUTHORIZATION', '').replace('Bearer ', '')
         access_code = set_code({'bot': bot}, code, limit_value, user=user, user_token=user_token)

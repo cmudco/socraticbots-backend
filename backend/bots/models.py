@@ -1,6 +1,21 @@
 # bots/models.py
-from django.db import models
+from typing import Iterable
+
+from django.db import models, transaction
 from django.conf import settings
+from django.contrib.auth.base_user import AbstractBaseUser
+
+
+class BotGroupQuerySet(models.QuerySet):
+    def visible_to(self, user: AbstractBaseUser) -> 'BotGroupQuerySet':
+        """Groups the user owns, collaborates on, or redeemed a code for (its own or a bot's)."""
+        redeemed = user.subscription_code_acceptances.all()
+        return self.filter(
+            models.Q(owner=user)
+            | models.Q(pk__in=user.collaborated_bot_groups.all())
+            | models.Q(pk__in=redeemed.values('subscription_code__bot_group'))
+            | models.Q(pk__in=redeemed.values('subscription_code__bot__bot_group'))
+        )
 
 
 class BotGroup(models.Model):
@@ -23,11 +38,26 @@ class BotGroup(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = BotGroupQuerySet.as_manager()
+
     class Meta:
         ordering = ['-created_at']
 
     def __str__(self):
         return self.title
+
+
+class BotQuerySet(models.QuerySet):
+    def visible_to(self, user: AbstractBaseUser) -> 'BotQuerySet':
+        """Bots the user created, manages through the group, or redeemed a code for."""
+        redeemed = user.subscription_code_acceptances.all()
+        return self.filter(
+            models.Q(user=user)
+            | models.Q(bot_group__owner=user)
+            | models.Q(bot_group__in=user.collaborated_bot_groups.all())
+            | models.Q(bot_group__in=redeemed.values('subscription_code__bot_group'))
+            | models.Q(pk__in=redeemed.values('subscription_code__bot'))
+        )
 
 
 class Bot(models.Model):
@@ -99,6 +129,8 @@ class Bot(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = BotQuerySet.as_manager()
+
     class Meta:
         ordering = ['created_at']
         # Prevent duplicate bots with same title in same group by same user
@@ -106,6 +138,15 @@ class Bot(models.Model):
 
     def __str__(self):
         return f"{self.bot_group.title} - {self.title}"
+
+    def change_files(self, *, add: Iterable[int] = (), remove: Iterable[int] = ()) -> None:
+        """Change the saved file list, which may be newer than the one on this instance."""
+        with transaction.atomic():
+            saved = Bot.objects.select_for_update().get(pk=self.pk)
+            file_ids = dict.fromkeys([*(saved.dare_file_ids or []), *add])
+            saved.dare_file_ids = [file_id for file_id in file_ids if file_id not in remove]
+            saved.save(update_fields=['dare_file_ids', 'updated_at'])
+        self.dare_file_ids = saved.dare_file_ids
 
 
 class BotModelPreference(models.Model):

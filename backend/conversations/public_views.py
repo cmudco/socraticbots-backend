@@ -6,6 +6,7 @@ No authentication required.
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from django.shortcuts import get_object_or_404
 
 from bots.models import Bot
@@ -18,12 +19,18 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# A class can share one address, and every page load makes two requests.
+class PublicBotThrottle(AnonRateThrottle):
+    scope = 'public_bot'
+
+
 class PublicBotViewSet(viewsets.ViewSet):
     """
     ViewSet for public bot operations (no authentication required)
     """
     permission_classes = []  # No authentication required
     authentication_classes = []  # No authentication required
+    throttle_classes = [PublicBotThrottle]
 
     @action(detail=True, methods=['get'], url_path='info')
     def get_info(self, request, pk=None):

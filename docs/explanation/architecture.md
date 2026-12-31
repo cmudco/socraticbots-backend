@@ -99,9 +99,8 @@ Roles map to two capabilities:
 | `USER`, `SB_USER` | Student: use tutors shared with them |
 
 Service-to-service calls in both directions carry `X-Internal-Key: $DARE_INTERNAL_KEY`. Views
-DARE calls are wrapped with `utils.internal_auth.require_internal_key`; the voice runtime callbacks
-in `voice/api/runtime_views.py` use `has_internal_key` from the same module. Both reject every request while the key is
-empty.
+that DARE or the voice runtime calls are wrapped with `utils.internal_auth.require_internal_key`,
+which rejects every request while the key is empty.
 
 ## Chat
 

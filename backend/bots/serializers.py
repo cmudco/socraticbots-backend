@@ -1,6 +1,5 @@
 # bots/serializers.py
 from rest_framework import serializers
-from django.db import models
 from .chat_settings import is_progress_tracked
 from .models import BotGroup, Bot, BotModelPreference, BotPrompt, BotTheme, BotQuickPrompt
 from access_codes.models import SubscriptionCodeAcceptance
@@ -48,7 +47,7 @@ class BotGroupSerializer(ManagedAccessCodeSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_bots_count(self, obj):
-        return obj.bots.count()
+        return obj.bots.visible_to(self.context['request'].user).count()
 
     def create(self, validated_data):
         validated_data['owner'] = self.context['request'].user
@@ -126,7 +125,22 @@ class BotQuickPromptSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class BotSerializer(ManagedAccessCodeSerializer):
+class UniqueBotTitleMixin:
+    """For every serializer that saves a bot: a creator's titles are unique within a group."""
+
+    def validate_title(self, title: str) -> str:
+        bot = self.instance or Bot(
+            bot_group_id=self.context['bot_group_id'], user=self.context['request'].user
+        )
+        same_title = Bot.objects.filter(bot_group=bot.bot_group_id, user=bot.user_id, title=title)
+        if same_title.exclude(pk=bot.pk).exists():
+            raise serializers.ValidationError(
+                'You already have a bot with this title in this group. Choose another one.'
+            )
+        return title
+
+
+class BotSerializer(UniqueBotTitleMixin, ManagedAccessCodeSerializer):
     """
     Serializer for Bot (formerly Chapter)
     """
@@ -198,7 +212,9 @@ class BotSerializer(ManagedAccessCodeSerializer):
                 )
             })
 
-        if 'budget' in attrs and attrs['budget'] is not None and attrs['budget'] < budget_used:
+        # The last reply can take the spend just past the budget; other edits must still save.
+        is_new_budget = budget != getattr(instance, 'budget', None)
+        if is_new_budget and budget is not None and budget < budget_used:
             raise serializers.ValidationError({
                 'budget': f'Cannot lower budget below current usage (${budget_used:.2f} already spent).'
             })
@@ -280,21 +296,11 @@ class BotGroupDetailSerializer(BotGroupSerializer):
     def get_bots(self, obj):
         """Get only bots the user has access to"""
         user = self.context['request'].user
-        
-        # Filter bots based on user access
-        accessible_bots = obj.bots.filter(
-            models.Q(bot_group__subscription_codes__acceptances__user=user) |  # Group access
-            models.Q(subscription_codes__acceptances__user=user) |  # Individual bot access
-            models.Q(user=user) |  # Bot creator
-            models.Q(bot_group__owner=user) |  # Bot group owner
-            models.Q(bot_group__collaborators=user)  # Bot group collaborator
-        ).distinct()
-        
-        return BotSerializer(accessible_bots, many=True, context=self.context).data
+        return BotSerializer(obj.bots.visible_to(user), many=True, context=self.context).data
 
 
 # Simplified serializers for quick operations
-class BotCreateSerializer(serializers.ModelSerializer):
+class BotCreateSerializer(UniqueBotTitleMixin, serializers.ModelSerializer):
     """
     Simplified serializer for bot creation
     """

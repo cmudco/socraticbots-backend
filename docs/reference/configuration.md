@@ -93,8 +93,9 @@ Inside Compose, `DB_HOST` is always `db`, and `DB_NAME` and `DB_USER` default to
 
 These are not configurable through the environment.
 
-- **Throttling:** anonymous clients get 100 requests a day, signed-in users 1000 a day, and
-  authentication endpoints 5 a minute.
+- **Throttling:** signed-in users get 1200 requests a minute. Limits for anonymous clients are per
+  network address: 120 a minute for public tutors, 120 for signing in, 120 for signing up, 1200 for
+  renewing a session, 300 for signing out, and 100 a day for most others.
 - **JSON casing:** requests and responses use camelCase; Python code uses snake_case.
 - **Static files:** collected to `staticfiles/` and served by WhiteNoise.
 - **Uploaded media:** stored in `backend/mediafiles/`.
