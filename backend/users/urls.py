@@ -1,7 +1,7 @@
 #backend/users/urls.py
 from django.urls import path
 from .views import (
-    RegisterView, UserDetailView, 
+    UserDetailView,
     authenticate_with_dare, refresh_with_dare, logout_with_dare, user_info, forgot_password,
     # Notification proxy views
     get_notifications, get_notification_stats, mark_notification_read,
@@ -10,7 +10,6 @@ from .views import (
 )
 
 urlpatterns = [
-    path('register/', RegisterView.as_view(), name='register'),
     path('me/', UserDetailView.as_view(), name='user-detail'),
     
     # DARE authentication endpoints

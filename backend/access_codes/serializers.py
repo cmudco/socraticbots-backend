@@ -375,7 +375,6 @@ class RegistrationSerializer(serializers.Serializer):
             local_user = CustomUser.objects.create_user(
                 email=email,
                 name=validated_data['name'],
-                password=validated_data['password'],
             )
         return local_user
 

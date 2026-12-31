@@ -220,6 +220,12 @@ class VoiceCodeRegistrationTests(APITestCase):
         self.assertFalse(User.objects.filter(email='new-researcher@example.com').exists())
         self.assertFalse(VoiceAgentAccess.objects.filter(user__email='new-researcher@example.com').exists())
 
+    def test_the_password_goes_to_dare_and_is_not_kept(self):
+        self.register()
+
+        user = User.objects.get(email='new-researcher@example.com')
+        self.assertFalse(user.has_usable_password())
+
     def test_retry_after_partial_local_failure_reuses_local_account(self):
         User.objects.create_user(
             email='new-researcher@example.com', name='Stale shell', password='x'

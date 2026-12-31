@@ -1,36 +1,25 @@
 # backend/users/views.py
-import json
 import logging
-import requests
 
-from django.conf import settings
-from django.contrib.auth import get_user_model, authenticate, login
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods
-from rest_framework import generics, permissions, throttling, status
-from rest_framework.authtoken.models import Token
+from django.contrib.auth import get_user_model
+from rest_framework import generics, permissions, status
 from rest_framework.decorators import (
     api_view, authentication_classes, permission_classes, throttle_classes
 )
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
-from rest_framework.views import APIView
 
 from utils.dare_api import auth_client, DareApiError
 from utils.auth import get_bearer_token
 from utils.internal_auth import require_internal_key
 from . import session_cookie
 from .authentication import JWTAuthentication
-from .serializers import UserSerializer, RegisterSerializer, UserInfoSerializer
+from .serializers import UserSerializer, UserInfoSerializer
 
 logger = logging.getLogger('security')
 
 User = get_user_model()
-
-class RegisterThrottle(throttling.AnonRateThrottle):
-    rate = '3/hour'
 
 class PasswordResetThrottle(AnonRateThrottle):
     rate = '3/hour'
@@ -48,16 +37,6 @@ class SessionRenewalThrottle(AnonRateThrottle):
 
 class SessionEndThrottle(AnonRateThrottle):
     scope = 'session_end'
-
-class RegisterView(generics.CreateAPIView):
-    queryset = User.objects.all()
-    permission_classes = (permissions.AllowAny,)
-    serializer_class = RegisterSerializer
-    throttle_classes = [RegisterThrottle]
-    
-    def perform_create(self, serializer):
-        user = serializer.save()
-        logger.info(f"New user registered: {user.username} (IP: {self.request.META.get('REMOTE_ADDR')})")
 
 
 class UserDetailView(generics.RetrieveUpdateAPIView):
@@ -159,8 +138,6 @@ def authenticate_with_dare(request):
                         name=dare_user_name,
                         external_user_id=dare_user_id
                     )
-                    sb_user.set_unusable_password()
-                    sb_user.save()
                     logger.info(f"Created SocraticBots user {sb_user.id} from DARE login (ID {dare_user_id})")
 
             refresh = login_response.pop('refresh')
