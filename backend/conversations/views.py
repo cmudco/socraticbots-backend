@@ -6,6 +6,7 @@ No local conversation models - just bot_id + user_id -> DARE conversation.
 from rest_framework import status, permissions
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
 from rest_framework.response import Response
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 
 from bots.models import Bot
@@ -360,8 +361,10 @@ def get_user_bot_conversations(request, bot_group_id, bot_id, user_id):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Verify target user exists
+        # Only someone who can use this bot, so that no one else's email is given away
         target_user = get_object_or_404(CustomUser, id=user_id)
+        if not Bot.objects.visible_to(target_user).filter(pk=bot.pk).exists():
+            raise Http404
 
         # Use external_user_id (DARE user ID), not Socratic user ID
         dare_user_id = target_user.external_user_id
@@ -399,14 +402,9 @@ def get_user_bot_conversations(request, bot_group_id, bot_id, user_id):
             'total_count': len(conversations),
         })
 
-    except Bot.DoesNotExist:
+    except Http404:
         return Response(
-            {'error': 'Bot not found'},
-            status=status.HTTP_404_NOT_FOUND
-        )
-    except CustomUser.DoesNotExist:
-        return Response(
-            {'error': 'User not found'},
+            {'error': 'This bot has no such user'},
             status=status.HTTP_404_NOT_FOUND
         )
     except DareApiError as e:

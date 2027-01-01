@@ -76,7 +76,7 @@ class BotWriteAccessTests(APITestCase):
                 self.bot.refresh_from_db()
                 self.assertEqual(self.bot.dare_file_ids, left)
 
-    def test_a_student_cannot_change_a_bot_of_their_own(self):
+    def test_a_student_makes_and_changes_no_bot_group_or_bot(self):
         group = BotGroup.objects.create(owner=self.student, title='State parks')
         bot = Bot.objects.create(
             user=self.student, bot_group=group, title='Guide', subject='Parks', topic='Trails'
@@ -85,13 +85,31 @@ class BotWriteAccessTests(APITestCase):
         self.client.force_authenticate(self.student)
 
         self.assertEqual(self.client.get(url).status_code, 200)
+        group_url = f'/api/bot-groups/{group.pk}/'
         for method, path in (
+            ('post', '/api/bot-groups/'), ('patch', group_url), ('post', f'{group_url}bots/'),
+            ('post', f'{group_url}add_collaborator/'),
             ('patch', url), ('delete', url), ('post', f'{url}clone/'),
             ('post', f'{url}attach_files/'), ('post', f'{url}detach_files/'),
         ):
             with self.subTest(method=method, path=path):
-                response = getattr(self.client, method)(path, {'title': 'Renamed'}, format='json')
+                response = getattr(self.client, method)(
+                    path, {'title': 'Renamed', 'access_code': 'FREE-1'}, format='json'
+                )
                 self.assertEqual(response.status_code, 403)
+        self.assertFalse(SubscriptionCode.objects.filter(code='FREE-1').exists())
+
+    def test_a_creator_names_collaborators_by_email(self):
+        newcomer = _user('newcomer', 'CREATOR')
+        self.client.force_authenticate(self.owner)
+
+        for body, status in (({'user_id': newcomer.pk}, 404), ({'email': newcomer.email}, 200)):
+            with self.subTest(body=body):
+                response = self.client.post(
+                    f'{self.group_url}add_collaborator/', body, format='json'
+                )
+                self.assertEqual(response.status_code, status)
+        self.assertIn(newcomer, self.group.collaborators.all())
 
     def test_a_new_action_is_closed_to_readers(self):
         view = Mock(action='publish', detail=True)

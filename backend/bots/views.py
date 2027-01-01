@@ -7,6 +7,7 @@ from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -111,47 +112,22 @@ class BotGroupViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def add_collaborator(self, request, pk=None):
-        """Add a collaborator to the bot group"""
-        bot_group = self.get_object()
-        user_id = request.data.get('user_id')
-        
-        if not user_id:
-            return Response(
-                {'error': 'user_id is required'}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        try:
-            user = get_user_model().objects.get(id=user_id)
-            bot_group.collaborators.add(user)
-            return Response({'message': 'Collaborator added successfully'})
-        except get_user_model().DoesNotExist:
-            return Response(
-                {'error': 'User not found'}, 
-                status=status.HTTP_404_NOT_FOUND
-            )
-    
+        """Add a collaborator, named by email: a number would reveal whose it is"""
+        self.get_object().collaborators.add(self._named_user(request))
+        return Response({'message': 'Collaborator added successfully'})
+
     @action(detail=True, methods=['delete'])
     def remove_collaborator(self, request, pk=None):
         """Remove a collaborator from the bot group"""
-        bot_group = self.get_object()
-        user_id = request.data.get('user_id')
-        
-        if not user_id:
-            return Response(
-                {'error': 'user_id is required'}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        try:
-            user = get_user_model().objects.get(id=user_id)
-            bot_group.collaborators.remove(user)
-            return Response({'message': 'Collaborator removed successfully'})
-        except get_user_model().DoesNotExist:
-            return Response(
-                {'error': 'User not found'}, 
-                status=status.HTTP_404_NOT_FOUND
-            )
+        self.get_object().collaborators.remove(self._named_user(request))
+        return Response({'message': 'Collaborator removed successfully'})
+
+    @staticmethod
+    def _named_user(request):
+        user = get_user_model().objects.find_by_email(request.data.get('email') or '')
+        if user is None:
+            raise NotFound('No Socratic Bots user has this email.')
+        return user
 
 
 class BotViewSet(viewsets.ModelViewSet):
