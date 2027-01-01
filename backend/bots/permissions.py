@@ -6,28 +6,21 @@ from .models import BotGroup
 
 
 class BotGroupPermission(permissions.BasePermission):
-    """Allow authenticated access generally, but restrict modifications to the owner."""
+    """Reading follows the queryset; creator roles make groups and change their own.
+
+    A group carries a sign-up code, so whoever manages one decides who gets an account.
+    """
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        # Any signed-in user may read or create; other writes need an object check
-        return request.method in permissions.SAFE_METHODS or view.action == 'create' or view.detail
-
-    def has_object_permission(self, request, view, obj):
-        # Safe methods always allowed
         if request.method in permissions.SAFE_METHODS:
             return True
+        # Other writes need an object check
+        return request.user.is_creator and (view.action == 'create' or view.detail)
 
-        # Only the owner can modify or perform custom actions
-        owner_required_actions = {
-            'update', 'partial_update', 'destroy', 'add_collaborator', 'remove_collaborator'
-        }
-        if getattr(view, 'action', None) in owner_required_actions:
-            return getattr(obj, 'owner_id', None) == getattr(request.user, 'id', None)
-
-        # Default to owner-only for non-safe methods
-        return getattr(obj, 'owner_id', None) == getattr(request.user, 'id', None)
+    def has_object_permission(self, request, view, obj):
+        return request.method in permissions.SAFE_METHODS or obj.owner_id == request.user.id
 
 
 class BotPermission(permissions.BasePermission):
@@ -38,8 +31,10 @@ class BotPermission(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        # For creation, ensure the user owns the parent bot group
+        # For creation, ensure a creator owns the parent bot group
         if getattr(view, 'action', None) == 'create':
+            if not request.user.is_creator:
+                return False
             bot_group_pk = view.kwargs.get('bot_group_pk')
             if not bot_group_pk:
                 return False

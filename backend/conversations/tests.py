@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from rest_framework.test import APITestCase
 
+from access_codes.models import SubscriptionCode, SubscriptionCodeAcceptance
 from bots.models import Bot, BotGroup
 
 VISITOR_CHAT = {
@@ -66,6 +67,22 @@ class VisitorChatTests(APITestCase):
         dare_get.return_value = Mock(status_code=200, json=lambda: {'messages': []})
         self.assertEqual(self._get(self.owner, 'conversations/park-chat/messages').status_code, 200)
         self.assertEqual(dare_get.call_args.kwargs['params'], {'bot_id': self.bot.pk})
+
+    def test_a_creator_sees_only_people_who_use_the_bot(self, dare_get):
+        dare_get.return_value = Mock(status_code=200, json=lambda: {'conversations': []})
+        student = _creator('student', 4)
+        code = SubscriptionCode.objects.create(
+            code='PARKS-1', bot=self.bot, created_by=self.owner, limit=9
+        )
+        SubscriptionCodeAcceptance.objects.create(subscription_code=code, user=student)
+
+        for user, expected in (
+            (student, 200), (self.collaborator, 200), (self.other_creator, 404),
+        ):
+            with self.subTest(user=user.name):
+                response = self._get(self.owner, f'users/{user.pk}/conversations')
+                self.assertEqual(response.status_code, expected)
+                self.assertEqual(user.email in str(response.json()), expected == 200)
 
 
 class PublicBotLimitTests(APITestCase):
