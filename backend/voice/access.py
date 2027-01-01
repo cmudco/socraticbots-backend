@@ -12,7 +12,9 @@ Priority order (high → low):
 from django.db.models import Q
 
 from voice.constants import ROLE_PRIORITY, VoiceTeamRole
-from voice.models import VoiceAgent, VoiceTeamMembership, VoiceAgentMembership, VoiceAgentAccess
+from voice.models import (
+    VoiceAgent, VoiceTeam, VoiceTeamMembership, VoiceAgentMembership, VoiceAgentAccess,
+)
 
 # Canonical access level names returned by resolve_access().
 # These are ordered by privilege (highest first).
@@ -132,6 +134,20 @@ def is_voice_team_manager(user) -> bool:
     return VoiceTeamMembership.objects.filter(
         user=user, role=VoiceTeamRole.MANAGER
     ).exists()
+
+
+def managed_teams(user):
+    """The teams a user may put agents in and choose the members of."""
+    teams = VoiceTeam.objects.filter(is_deleted=False, is_active=True)
+    if user.is_supervisor_or_above:
+        return teams
+    return teams.filter(
+        memberships__user=user, memberships__role=VoiceTeamRole.MANAGER
+    )
+
+
+def manages_team(user, team_id) -> bool:
+    return managed_teams(user).filter(pk=team_id).exists()
 
 
 def can_create_voice_agents(user) -> bool:
