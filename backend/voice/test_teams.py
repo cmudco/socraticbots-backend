@@ -87,3 +87,19 @@ class VoiceTeamAccessTests(APITestCase):
         self.assertEqual(added.status_code, 201)
         removed = self._member(self.manager, agent, 'remove', {'membership_id': added.data['id']})
         self.assertEqual(removed.status_code, 204)
+
+    def test_a_copy_stays_in_the_team_only_for_its_manager(self):
+        for user, team_id in ((self.outsider, None), (self.manager, self.team.pk)):
+            agent = self._agent(user, self.team)
+            self.client.force_authenticate(user)
+            copied = self.client.post(f'/api/voice/agents/{agent.pk}/clone/')
+            self.assertEqual(copied.status_code, 201)
+            self.assertEqual(copied.data['team'], team_id)
+
+    def test_people_choose_from_the_teams_they_manage(self):
+        for user, teams in (
+            (self.outsider, []), (self.manager, [self.team.pk]), (self.supervisor, [self.team.pk]),
+        ):
+            self.client.force_authenticate(user)
+            listed = self.client.get('/api/voice/agents/my_teams/')
+            self.assertEqual([team['id'] for team in listed.data], teams, user.email)

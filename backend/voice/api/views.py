@@ -26,10 +26,10 @@ from asgiref.sync import async_to_sync
 from utils.helpers import slugify, get_user_display_name
 from voice.models import (
     VoiceAgent, VoiceAgentAccess, VoiceConversation,
-    VoiceTeam, VoiceTeamMembership, VoiceAgentMembership,
+    VoiceTeamMembership, VoiceAgentMembership,
 )
 from voice.constants import (
-    ConversationStatus, VoiceAgentStatus, VoiceProvider, VoiceTeamRole,
+    ConversationStatus, VoiceAgentStatus, VoiceProvider,
     parse_elevenlabs_agent_name, agent_belongs_to_user,
 )
 from voice.access_codes import (
@@ -41,7 +41,7 @@ from voice.access_codes import (
 )
 from voice.access import (
     resolve_access, get_accessible_agents_queryset,
-    can_create_voice_agents, manages_team,
+    can_create_voice_agents, managed_teams, manages_team,
     CAN_EDIT, CAN_DELETE, CAN_MANAGE_ACCESS,
 )
 from voice.services.elevenlabs_service import ElevenLabsService
@@ -218,7 +218,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             user=request.user,
             name=f"Copy of {source.name}"[:255],
             description=source.description,
-            team=source.team,
+            team=source.team if manages_team(request.user, source.team_id) else None,
             voice_id=source.voice_id,
             voice_provider=source.voice_provider,
             language=source.language,
@@ -642,26 +642,10 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
         Supervisors see all active teams.
         Managers see only teams they manage.
         """
-        user = request.user
         membership_qs = VoiceTeamMembership.objects.select_related('user', 'granted_by')
-
-        if user.is_supervisor_or_above:
-            teams = VoiceTeam.objects.filter(
-                is_deleted=False, is_active=True
-            ).prefetch_related(
-                Prefetch('memberships', queryset=membership_qs)
-            )
-        else:
-            manager_team_ids = VoiceTeamMembership.objects.filter(
-                user=user, role=VoiceTeamRole.MANAGER
-            ).values_list('team_id', flat=True)
-            teams = VoiceTeam.objects.filter(
-                Q(pk__in=manager_team_ids) | Q(created_by=user),
-                is_deleted=False, is_active=True
-            ).distinct().prefetch_related(
-                Prefetch('memberships', queryset=membership_qs)
-            )
-
+        teams = managed_teams(request.user).prefetch_related(
+            Prefetch('memberships', queryset=membership_qs)
+        )
         serializer = VoiceTeamWithMembersSerializer(teams, many=True)
         return Response(serializer.data)
 
