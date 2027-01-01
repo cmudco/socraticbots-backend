@@ -41,7 +41,7 @@ from voice.access_codes import (
 )
 from voice.access import (
     resolve_access, get_accessible_agents_queryset,
-    can_create_voice_agents,
+    can_create_voice_agents, manages_team,
     CAN_EDIT, CAN_DELETE, CAN_MANAGE_ACCESS,
 )
 from voice.services.elevenlabs_service import ElevenLabsService
@@ -106,17 +106,7 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create a new voice agent and provision it with the selected provider."""
-        user = request.user
-
-        # Creators can create personal agents; team assignment requires a team manager
-        # or supervisor.
-        manager_teams = list(
-            VoiceTeamMembership.objects.filter(
-                user=user, role=VoiceTeamRole.MANAGER
-            ).values_list('team_id', flat=True)
-        )
-
-        if not can_create_voice_agents(user):
+        if not can_create_voice_agents(request.user):
             return Response(
                 {"error": "Only creators, supervisors, or team managers can create voice agents"},
                 status=status.HTTP_403_FORBIDDEN
@@ -125,19 +115,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # Team assignment logic (team is optional)
-        team = serializer.validated_data.get('team')
-
-        if team and not user.is_supervisor_or_above:
-            # Verify user is manager of the specified team
-            if team.pk not in manager_teams:
-                return Response(
-                    {"error": "You are not a manager of the specified team"},
-                    status=status.HTTP_403_FORBIDDEN
-                )
-
         # Save to local DB first
-        agent = serializer.save(user=request.user, team=team)
+        agent = serializer.save(user=request.user)
 
         # Provision provider-side resources when needed.
         try:
@@ -774,6 +753,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                     {"error": "Agent does not belong to a team"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            if not manages_team(request.user, agent.team_id):
+                return self._not_team_manager()
             membership, created = VoiceTeamMembership.objects.update_or_create(
                 team_id=agent.team_id,
                 user=target_user,
@@ -793,6 +774,13 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
                 VoiceAgentMembershipSerializer(membership).data,
                 status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
             )
+
+    @staticmethod
+    def _not_team_manager():
+        return Response(
+            {"error": "Only a manager of this team can change its members"},
+            status=status.HTTP_403_FORBIDDEN
+        )
 
     @action(detail=True, methods=['post'], url_path='remove-member')
     def remove_member(self, request, pk=None):
@@ -820,6 +808,8 @@ class VoiceAgentViewSet(viewsets.ModelViewSet):
             )
 
         if scope == 'team':
+            if not manages_team(request.user, agent.team_id):
+                return self._not_team_manager()
             deleted, _ = VoiceTeamMembership.objects.filter(
                 pk=membership_id, team_id=agent.team_id
             ).delete()

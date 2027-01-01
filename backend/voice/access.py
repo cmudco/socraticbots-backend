@@ -134,6 +134,13 @@ def is_voice_team_manager(user) -> bool:
     ).exists()
 
 
+def manages_team(user, team_id) -> bool:
+    """Whether the user may put agents in a team and choose its members."""
+    return user.is_supervisor_or_above or VoiceTeamMembership.objects.filter(
+        user=user, team_id=team_id, role=VoiceTeamRole.MANAGER
+    ).exists()
+
+
 def can_create_voice_agents(user) -> bool:
     """Creators can create personal agents; supervisors/team managers can also create team agents."""
     if not user or not user.is_authenticated:

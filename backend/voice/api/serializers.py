@@ -4,6 +4,7 @@ Serializers for Voice API.
 """
 
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from voice.constants import (
     MISTRAL_SUPPORTED_LANGUAGES,
     VOICE_BRAIN_MODEL_IDS,
@@ -15,7 +16,9 @@ from voice.models import (
     VoiceAgent, VoiceConversation, VoiceTeam,
     VoiceTeamMembership, VoiceAgentMembership,
 )
-from voice.access import resolve_access, get_permissions_dict, CAN_EDIT, CAN_MANAGE_ACCESS
+from voice.access import (
+    resolve_access, get_permissions_dict, manages_team, CAN_EDIT, CAN_MANAGE_ACCESS,
+)
 from voice.access_codes import (
     VoiceAccessCodeError,
     live_agents_for_code,
@@ -169,7 +172,19 @@ class VoiceAgentListSerializer(serializers.ModelSerializer):
         return resolve_access(request.user, obj)
 
 
-class VoiceAgentCreateSerializer(serializers.ModelSerializer):
+class TeamAssignmentMixin:
+    """An agent joins a team only through someone who manages that team."""
+
+    def validate_team(self, team):
+        current_team_id = self.instance.team_id if self.instance else None
+        if team is None or team.pk == current_team_id:
+            return team
+        if not manages_team(self.context['request'].user, team.pk):
+            raise PermissionDenied("You are not a manager of the specified team")
+        return team
+
+
+class VoiceAgentCreateSerializer(TeamAssignmentMixin, serializers.ModelSerializer):
     """Serializer for creating a new VoiceAgent."""
     team = serializers.PrimaryKeyRelatedField(
         queryset=VoiceTeam.objects.filter(is_deleted=False, is_active=True),
@@ -195,7 +210,7 @@ class VoiceAgentCreateSerializer(serializers.ModelSerializer):
         return _validate_provider_fields(attrs)
 
 
-class VoiceAgentUpdateSerializer(serializers.ModelSerializer):
+class VoiceAgentUpdateSerializer(TeamAssignmentMixin, serializers.ModelSerializer):
     """Serializer for updating a VoiceAgent."""
     team = serializers.PrimaryKeyRelatedField(
         queryset=VoiceTeam.objects.filter(is_deleted=False, is_active=True),
